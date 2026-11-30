@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import {
   applyAvatarToDom,
   applyBannerToDom,
+  compressDataUrl,
   getProfileInfoStorageKey,
   safeSetLocalStorage,
 } from "@/lib/profile-images";
@@ -353,12 +354,19 @@ export function ProfileDataBridge() {
       const avatarInput = document.getElementById("avatar-photo-input") as HTMLInputElement | null;
       if (avatarInput && avatarInput.dataset.dcWired !== "1") {
         avatarInput.dataset.dcWired = "1";
+        // Fallback only (the profile page's own handler normally takes the
+        // upload first): shrink like that handler does and report failures,
+        // instead of saving the raw file and hiding the "too large" error.
         avatarInput.addEventListener("change", () => {
           window.setTimeout(() => {
             const photoUrl = document.getElementById("profile-avatar")?.style.backgroundImage || "";
             const match = photoUrl.match(/url\(["']?(.*?)["']?\)/);
             if (match?.[1]) {
-              void persistProfile({ photoUrl: match[1] }).catch(() => undefined);
+              void compressDataUrl(match[1], 512)
+                .then((small) => persistProfile({ photoUrl: small }))
+                .catch((error) => {
+                  window.alert(error instanceof Error ? error.message : "Could not save profile photo.");
+                });
             }
           }, 250);
         });
@@ -372,7 +380,11 @@ export function ProfileDataBridge() {
             const bannerUrl = document.getElementById("profile-banner")?.style.backgroundImage || "";
             const match = bannerUrl.match(/url\(["']?(.*?)["']?\)/);
             if (match?.[1]) {
-              void persistProfile({ bannerUrl: match[1] }).catch(() => undefined);
+              void compressDataUrl(match[1], 960)
+                .then((small) => persistProfile({ bannerUrl: small }))
+                .catch((error) => {
+                  window.alert(error instanceof Error ? error.message : "Could not save cover photo.");
+                });
             }
           }, 250);
         });
