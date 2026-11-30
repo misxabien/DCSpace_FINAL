@@ -5281,6 +5281,41 @@ function paintInitialsAvatar(el: HTMLElement | null, name: string, fontPx: numbe
 }
 
 /**
+ * The list's footer (Show ‹ n › out of N entries, ‹ Page x of y ›, Ascending /
+ * Descending) had no code behind it: the count stayed at "out of 0 entries"
+ * and the buttons did nothing. Call after every re-render of the rows.
+ */
+function attachListp44Pager(root: Element) {
+  attachTablePager({
+    table: root.querySelector(".listp-table"),
+    pageLabel: root.querySelector(".listp-page span"),
+    prevButton: root.querySelector<HTMLElement>('.listp-page [aria-label="Previous page"]'),
+    nextButton: root.querySelector<HTMLElement>('.listp-page [aria-label="Next page"]'),
+    sizeLabel: root.querySelector("#show-count"),
+    totalLabel: root.querySelector(".listp-show span:last-child"),
+    fewerButton: root.querySelector<HTMLElement>("#show-prev"),
+    moreButton: root.querySelector<HTMLElement>("#show-next"),
+    sortButtons: root.querySelectorAll<HTMLElement>(".listp-sort [data-sort]"),
+    sortCellIndex: 0,
+    pageSize: 5,
+  });
+}
+
+/** "Participant Attendance List · <event name>" so it is clear which event is shown. */
+function showListp44EventTitle(root: Element, title: string) {
+  const heading = root.querySelector<HTMLElement>(".listp-toolbar h2");
+  if (!heading || !title) return;
+  let tag = heading.querySelector<HTMLElement>("[data-dc-listp-event]");
+  if (!tag) {
+    tag = document.createElement("span");
+    tag.dataset.dcListpEvent = "1";
+    tag.style.cssText = "display:block;margin-top:4px;font-size:15px;font-weight:600;color:#448aff;";
+    heading.appendChild(tag);
+  }
+  tag.textContent = title;
+}
+
+/**
  * A note under the participant table when there is nobody to list (it used to
  * stay blank, so an event with no participants looked broken). "" hides it.
  */
@@ -5428,25 +5463,51 @@ async function hydrateListp44() {
 
   const eventId = await resolveListp44EventId();
   let allParticipants: ListpParticipant[] = [];
+  let loadError = "";
 
   if (eventId) {
-    const data = await fetchJson<{ participants: ListpParticipant[] }>(
-      `/api/admin/attendance/participants?eventId=${encodeURIComponent(eventId)}`,
-    );
-    allParticipants = data?.participants || [];
+    try {
+      const res = await fetch(
+        `/api/admin/attendance/participants?eventId=${encodeURIComponent(eventId)}`,
+        { cache: "no-store", credentials: "include" },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        participants?: ListpParticipant[];
+        eventTitle?: string;
+        error?: string;
+      };
+      if (res.ok) {
+        allParticipants = data.participants || [];
+        showListp44EventTitle(root, data.eventTitle || "");
+      } else {
+        // A refusal used to look exactly like an event with nobody in it.
+        loadError =
+          res.status === 403
+            ? "Your administrator account isn't allowed to view participant lists. A Super Admin can turn on \"View Participants List\" for you under System Permissions."
+            : data.error || "Couldn't load the participant list. Please try again.";
+      }
+    } catch {
+      loadError = "Couldn't load the participant list. Check your connection and try again.";
+    }
   }
+
+  // A failed background refresh keeps the list already on screen.
+  if (loadError && (root as HTMLElement).dataset.dcListpCount) return;
 
   // Never fall back to scraping demo table rows for tap times — that blanks
   // or invents attendance clocks. Prefer an empty state if the API has nothing.
 
   if (!allParticipants.length) {
     setListp44Empty(
-      eventId
-        ? "No participants yet. People show up here once they register for this event or tap in at it."
-        : "No event selected. Open an event from Attendance Records to see its participants.",
+      loadError ||
+        (eventId
+          ? "No participants yet. People show up here once they register for this event or tap in at it."
+          : "No event selected. Open an event from Attendance Records to see its participants."),
     );
     ensureListp44FilterWrap(root);
     clearListpParticipantDetail();
+    renderListp44Table([]);
+    attachListp44Pager(root);
     return;
   }
 
@@ -5466,6 +5527,7 @@ async function hydrateListp44() {
     renderListp44Table(participants, selected?.email || "");
     if (selected) selectListpParticipant(selected, index, root);
     else clearListpParticipantDetail();
+    attachListp44Pager(root);
   };
 
   const activeFilterEl = root.querySelector<HTMLElement>(

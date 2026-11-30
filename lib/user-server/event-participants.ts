@@ -419,5 +419,6 @@ export async function buildEventParticipantList(eventId: string) {
   }
 
   participants.sort((a, b) => a.name.localeCompare(b.name));
-  return { participants };
+  // The page shows which event this list belongs to.
+  return { participants, eventTitle: String(event.title || "") };
 }
