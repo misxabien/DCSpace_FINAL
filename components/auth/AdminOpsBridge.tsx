@@ -68,6 +68,31 @@ function fillField(el: HTMLInputElement | HTMLSelectElement | null, value: strin
   el.value = value;
 }
 
+/**
+ * The person's own profile photo in the avatar circle on the participant pages
+ * (Participant Details and its sub-pages); initials only when they have none.
+ */
+function showUserPhoto(photoUrl?: string) {
+  const initials = document.getElementById("user-initials");
+  const avatar = initials?.closest<HTMLElement>(".profile-avatar");
+  if (!initials || !avatar) return;
+  const url = String(photoUrl || "").trim();
+  if (url && /^(data:image\/|https?:\/\/|\/)/i.test(url)) {
+    avatar.style.setProperty("background-image", `url("${url.replace(/"/g, "%22")}")`, "important");
+    avatar.style.setProperty("background-size", "cover", "important");
+    avatar.style.setProperty("background-position", "center", "important");
+    // The initials sit on a gradient disc that would cover the photo.
+    initials.style.setProperty("visibility", "hidden", "important");
+    avatar.classList.add("has-photo");
+  } else {
+    avatar.style.removeProperty("background-image");
+    avatar.style.removeProperty("background-size");
+    avatar.style.removeProperty("background-position");
+    initials.style.removeProperty("visibility");
+    avatar.classList.remove("has-photo");
+  }
+}
+
 function setInput(id: string, value: string) {
   fillField(document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null, value);
 }
@@ -735,6 +760,7 @@ async function hydrateUserInfo() {
   const emailEl = document.getElementById("user-email");
   if (nameEl) nameEl.textContent = user.fullName;
   if (emailEl) emailEl.textContent = user.email;
+  showUserPhoto(user.photoUrl);
   setInput("field-name", user.fullName);
   setInput("field-number", user.studentNumber || "");
   setInput("field-email", user.email);
@@ -4066,6 +4092,7 @@ async function hydrateNew41() {
     const parts = user.fullName.trim().split(/\s+/);
     initials.textContent = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "U";
   }
+  showUserPhoto(user.photoUrl);
   setInput("field-name", user.fullName);
   setInput("field-number", user.studentNumber || "");
   setInput("field-email", user.email);
@@ -4110,6 +4137,7 @@ async function hydratePerinfo31() {
     const parts = user.fullName.trim().split(/\s+/);
     initials.textContent = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "U";
   }
+  showUserPhoto(user.photoUrl);
   setInput("field-name", user.fullName);
   setInput("field-number", user.studentNumber || "");
   setInput("field-email", user.email);
@@ -4175,6 +4203,7 @@ async function hydrateFbDeets01() {
         const parts = userData.user.fullName.trim().split(/\s+/);
         initials.textContent = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "U";
       }
+      showUserPhoto(userData.user.photoUrl);
     }
   }
 
@@ -4358,6 +4387,7 @@ async function hydrateVorg36() {
         const parts = userData.user.fullName.trim().split(/\s+/);
         initials.textContent = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "U";
       }
+      showUserPhoto(userData.user.photoUrl);
     }
   }
 
@@ -4437,6 +4467,7 @@ async function hydrateVsaved1() {
         const parts = userData.user.fullName.trim().split(/\s+/);
         initials.textContent = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "U";
       }
+      showUserPhoto(userData.user.photoUrl);
     }
   }
 
@@ -4565,6 +4596,7 @@ async function hydrateSubDetailUserHeader() {
     const parts = user.fullName.trim().split(/\s+/);
     initials.textContent = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase() || "U";
   }
+  showUserPhoto(user.photoUrl);
   // fix back-links to carry the id
   document.querySelectorAll<HTMLAnchorElement>("a#info-back, a.info-back").forEach((a) => {
     if (a.href && !a.href.includes("?id=")) {

@@ -1446,7 +1446,10 @@ export function StudentDataBridge() {
           host.innerHTML = rows
             .map((item) => {
               const highlighted = item.read ? "" : " is-highlighted";
-              const tags = item.read ? "all recent" : "all recent unread";
+              // "Recent" tab = the last 7 days ("All" already shows everything).
+              const sent = new Date(item.createdAt).getTime();
+              const recent = Number.isFinite(sent) && Date.now() - sent < 7 * 24 * 60 * 60 * 1000;
+              const tags = ["all", recent ? "recent" : "", item.read ? "" : "unread"].filter(Boolean).join(" ");
               const search = escapeHtml(`${item.title} ${item.body}`.toLowerCase());
               return `<li>
                 <button type="button" class="notif-item${highlighted}" data-notif-id="${escapeHtml(item.id)}" data-event-id="${escapeHtml(item.eventId || "")}" data-notif-type="${escapeHtml(item.type || "")}" data-event-title="${escapeHtml(item.eventTitle || "")}" data-filter-tags="${tags}" data-search="${search}">

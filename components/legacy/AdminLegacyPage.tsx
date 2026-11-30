@@ -1699,9 +1699,11 @@ body.is-super-admin .sa-actions-card .action-row.sa-only-row {
   pointer-events: none !important;
   z-index: 0 !important;
 }
+/* Above the page's filter bars (Select Date / Organization / Course are up to 50),
+   so the people-search results and the search filter menu open over them. */
 [data-admin-legacy] .top-actions {
   position: relative !important;
-  z-index: 20 !important;
+  z-index: 60 !important;
 }
 [data-admin-legacy] .filter-wrap {
   position: relative !important;

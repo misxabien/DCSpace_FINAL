@@ -32,8 +32,10 @@ const campusMidnight = (year: number, month: number, day: number) =>
   Date.UTC(year, month, day) - CAMPUS_OFFSET_MS;
 
 /**
- * [start, end) in epoch ms for the picked day or period, on the campus
- * calendar (weeks start on Sunday, like the date picker). null = no limit.
+ * [start, end) in epoch ms for the picked day or period, on campus time.
+ * Periods roll back from today, the way people read them ("4 days ago" is
+ * this week): This Week = today and the 6 days before, This Month = the
+ * last 30 days, This Year = the last 365 days. null = no limit.
  */
 export function filterRange(
   filters: Pick<AdminListFilters, "period" | "date">,
@@ -49,19 +51,17 @@ export function filterRange(
   const y = local.getUTCFullYear();
   const m = local.getUTCMonth();
   const d = local.getUTCDate();
+  // Through the end of today on campus time.
+  const end = campusMidnight(y, m, d + 1);
   switch (filters.period) {
-    case "today": {
-      const start = campusMidnight(y, m, d);
-      return { start, end: start + DAY_MS };
-    }
-    case "week": {
-      const start = campusMidnight(y, m, d - local.getUTCDay());
-      return { start, end: start + 7 * DAY_MS };
-    }
+    case "today":
+      return { start: campusMidnight(y, m, d), end };
+    case "week":
+      return { start: campusMidnight(y, m, d - 6), end };
     case "month":
-      return { start: campusMidnight(y, m, 1), end: campusMidnight(y, m + 1, 1) };
+      return { start: campusMidnight(y, m, d - 29), end };
     case "year":
-      return { start: campusMidnight(y, 0, 1), end: campusMidnight(y + 1, 0, 1) };
+      return { start: campusMidnight(y, m, d - 364), end };
     default:
       return null;
   }
