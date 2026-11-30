@@ -11,10 +11,13 @@ import { getAdminDb, getUserDb } from "@/lib/db/get-db";
 import { registrationsCollection } from "@/lib/user-server/portal";
 import { courseLabel, organizationRoleText, roleLabel, schoolLabel } from "@/lib/labels/academic";
 
+// Clock labels use campus time; the server itself may run in UTC.
+const CAMPUS_TZ = "Asia/Manila";
+
 function hourLabel(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("en-US", { hour: "numeric", hour12: true });
+  return date.toLocaleTimeString("en-US", { hour: "numeric", hour12: true, timeZone: CAMPUS_TZ });
 }
 
 function stampOf(row: { scannedAt?: unknown; createdAt?: unknown } | Record<string, unknown>) {
@@ -27,6 +30,7 @@ function formatClock(ms: number) {
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
+    timeZone: CAMPUS_TZ,
   });
 }
 
