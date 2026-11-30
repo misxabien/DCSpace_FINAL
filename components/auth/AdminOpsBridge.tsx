@@ -38,9 +38,38 @@ function rolePillClass(role: string) {
   return "student";
 }
 
+let editTracking = false;
+
+/** Remember which fields the admin has typed in (until Save / Cancel reloads the page). */
+function trackEditedFields() {
+  if (editTracking) return;
+  editTracking = true;
+  document.addEventListener(
+    "input",
+    (event) => {
+      const el = event.target;
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
+        el.dataset.dcEdited = "1";
+      }
+    },
+    true,
+  );
+}
+
+/**
+ * Put the database value in a form field, unless the admin is typing in it or
+ * already changed it. These pages re-read the account every 20 seconds; that
+ * used to wipe what was typed in one field as soon as the admin moved to the next.
+ */
+function fillField(el: HTMLInputElement | HTMLSelectElement | null, value: string) {
+  if (!el) return;
+  trackEditedFields();
+  if (el.dataset.dcEdited === "1" || document.activeElement === el) return;
+  el.value = value;
+}
+
 function setInput(id: string, value: string) {
-  const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
-  if (el) el.value = value;
+  fillField(document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null, value);
 }
 
 function formatWhen(value?: string) {
@@ -3527,7 +3556,7 @@ function ensureRfidProfileField(user: AdminUser, editable: boolean) {
     label.appendChild(status);
   }
   const input = field.querySelector<HTMLInputElement>("#field-rfid");
-  if (input) input.value = rfid;
+  fillField(input, rfid);
   return input;
 }
 

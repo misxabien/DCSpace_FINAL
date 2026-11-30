@@ -4,6 +4,8 @@ import { requireAdminAuth } from "@/lib/admin-server/require-admin-auth";
 import { requireAdminPermission } from "@/lib/admin-server/admin-permissions";
 import { getUserDb } from "@/lib/user-server/get-user-db";
 import { sanitizeUser } from "@/lib/user-server/sanitize-user";
+import { loadUserDirectoryPage } from "@/lib/admin/user-directory";
+import { parsePeriod } from "@/lib/admin/filter-match";
 
 /** List school users (students/faculty/admins) for the admin console. */
 export async function GET(request: Request) {
@@ -18,6 +20,24 @@ export async function GET(request: Request) {
 
   try {
     const { searchParams } = new URL(request.url);
+
+    // Users page: one page of people with the filter bar applied (?page=…).
+    if (searchParams.has("page")) {
+      const sortParam = searchParams.get("sort");
+      const result = await loadUserDirectoryPage(await getUserDb(), {
+        page: Math.max(1, Number(searchParams.get("page")) || 1),
+        pageSize: Math.min(Math.max(1, Number(searchParams.get("pageSize")) || 5), 50),
+        sort: sortParam === "name-asc" || sortParam === "name-desc" ? sortParam : "newest",
+        filters: {
+          period: parsePeriod(searchParams.get("period")),
+          date: String(searchParams.get("date") || "").trim(),
+          organization: String(searchParams.get("organization") || "").trim(),
+          course: String(searchParams.get("course") || "").trim(),
+        },
+      });
+      return NextResponse.json(result);
+    }
+
     const role = searchParams.get("role");
     const school = (searchParams.get("school") || "").trim();
     const q = (searchParams.get("q") || "").trim().toLowerCase();
@@ -50,6 +70,14 @@ export async function GET(request: Request) {
         filter.role = roles[0];
       }
     }
+
+    // Look up specific people (Certificates filter: each event organizer's organization).
+    const emails = String(searchParams.get("emails") || "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 200);
+    if (emails.length) filter.email = { $in: emails };
 
     const schoolKey = school.toLowerCase();
     const schoolAliases: Record<string, string[]> = {

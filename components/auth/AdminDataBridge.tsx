@@ -18,6 +18,14 @@ import {
 } from "@/lib/legacy-dom-patch";
 import { startSmartPoll } from "@/lib/client/smart-poll";
 import { attachTablePager } from "@/lib/client/table-pager";
+import { getAdminFilters } from "@/components/legacy/bindAdminFilterDropdowns";
+import {
+  campusTime,
+  filterRange,
+  inRange,
+  matchesAnyCourse,
+  matchesOrganization,
+} from "@/lib/admin/filter-match";
 
 const STAT_LOADING_PAGES = new Set([
   "home12",
@@ -465,58 +473,165 @@ function hydrateUsers(root: Element, data: DashboardPayload) {
   setStatByLabel(root, "New Users", data.stats.newUsers);
   setStatByLabel(root, "Total Faculty Users", data.stats.facultyUsers);
 
-  const activityByEmail = new Map(
-    data.activities.map((row) => [row.actorEmail.toLowerCase(), row]),
-  );
-  const rows =
-    data.users.length > 0
-      ? data.users.map((user) => {
-          const activity = activityByEmail.get(user.email.toLowerCase());
-          return {
-            id: user.id,
-            actorName: user.fullName,
-            actorEmail: user.email,
-            actorRole: user.role,
-            type: activity?.type || "user_registered",
-            // No logged activity: "Registered account" on the day the account was made.
-            dateLabel: activity?.dateLabel || accountCreatedLabel(user.createdAt),
-          };
-        })
-      : data.activities.map((row) => ({
-          id: "",
-          actorName: row.actorName,
-          actorEmail: row.actorEmail,
-          actorRole: row.actorRole,
-          type: row.type,
-          dateLabel: row.dateLabel,
-        }));
+  // The list itself is paged on the server (5 people at a time) with the filter bar applied.
+  void loadUsersPage(root);
+}
 
-  const table = root.querySelector(".users-table-panel table, .panel-box table");
-  patchTableRows(table, rows.slice(0, 40), (tr, row) => {
-    if (row.id) tr.setAttribute("data-user-id", row.id);
+type UserDirectoryPayload = {
+  users: Array<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    activityType: string;
+    activityAt: string;
+    createdAt: string;
+  }>;
+  total: number;
+  page: number;
+  pages: number;
+};
+
+const USERS_PAGE_SIZE = 5;
+const usersList = {
+  root: null as Element | null,
+  page: 1,
+  sort: "newest" as "newest" | "name-asc" | "name-desc",
+  request: 0,
+};
+
+/** ‹ › paging and Ascending / Descending under the Users table (wired once per page visit). */
+function wireUsersFooter(root: Element, footer: Element) {
+  if (!(footer instanceof HTMLElement) || footer.dataset.dcUsersPager === "1") return;
+  footer.dataset.dcUsersPager = "1";
+  const reload = () => void loadUsersPage(root);
+  const on = (button: Element | null, action: () => void) => {
+    button?.addEventListener(
+      "click",
+      (event) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (button.getAttribute("aria-disabled") === "true") return;
+        action();
+        reload();
+      },
+      true,
+    );
+  };
+  on(footer.querySelector('[aria-label="Previous page"]'), () => {
+    usersList.page = Math.max(1, usersList.page - 1);
+  });
+  on(footer.querySelector('[aria-label="Next page"]'), () => {
+    usersList.page += 1;
+  });
+  const sortButtons = Array.from(footer.querySelectorAll<HTMLButtonElement>(".sort-group button"));
+  sortButtons.forEach((button) => {
+    const dir = /descending/i.test(button.textContent || "") ? "desc" : "asc";
+    // data-sort: the generic list sorter leaves these to the server-side sort.
+    button.dataset.sort = dir;
+    on(button, () => {
+      usersList.sort = dir === "desc" ? "name-desc" : "name-asc";
+      usersList.page = 1;
+      sortButtons.forEach((other) => other.classList.toggle("active", other === button));
+    });
+  });
+}
+
+async function loadUsersPage(root: Element) {
+  const table = root.querySelector<HTMLTableElement>(".users-table-panel table, .panel-box table");
+  if (!table) return;
+  if (usersList.root !== root) {
+    // New visit to the page: start over.
+    usersList.root = root;
+    usersList.page = 1;
+    usersList.sort = "newest";
+  }
+  const footer = table.closest(".users-table-panel, .panel-box")?.querySelector(".table-footer") || null;
+  if (footer) wireUsersFooter(root, footer);
+  onAdminFilterChange("u27", () => {
+    usersList.page = 1;
+    void loadUsersPage(root);
+  });
+
+  const filters = getAdminFilters("u27");
+  const query = new URLSearchParams({
+    page: String(usersList.page),
+    pageSize: String(USERS_PAGE_SIZE),
+    sort: usersList.sort,
+    period: filters.period,
+  });
+  if (filters.date) query.set("date", filters.date);
+  if (filters.organization) query.set("organization", filters.organization);
+  if (filters.course) query.set("course", filters.course);
+
+  const request = ++usersList.request;
+  let data: UserDirectoryPayload | null = null;
+  try {
+    const res = await fetch(`/api/admin/users?${query}`, { cache: "no-store", credentials: "include" });
+    if (res.ok) data = (await res.json()) as UserDirectoryPayload;
+  } catch {
+    /* keep what is shown */
+  }
+  // A newer request (another click) already replaced this one.
+  if (!data || request !== usersList.request) return;
+  usersList.page = data.page;
+
+  patchTableRows(table, data.users, (tr, row) => {
+    tr.setAttribute("data-user-id", row.id);
     const cells = tr.querySelectorAll("td");
-    if (cells[1]) cells[1].textContent = row.actorName || row.actorEmail;
-    if (cells[2]) cells[2].textContent = activityLabel(row.type);
+    if (cells[1]) cells[1].textContent = row.name || row.email;
+    if (cells[2]) cells[2].textContent = activityLabel(row.activityType);
     const roleCell = cells[3];
     if (roleCell) {
       const pill = roleCell.querySelector(".role-pill");
-      const label = (row.actorRole || "student").toUpperCase();
+      const label = (row.role || "student").toUpperCase();
       if (pill) {
         pill.textContent = label;
-        pill.className = `role-pill ${rolePillClass(row.actorRole || "student")}`;
+        pill.className = `role-pill ${rolePillClass(row.role || "student")}`;
       } else {
         roleCell.textContent = label;
       }
     }
-    if (cells[4]) cells[4].textContent = row.dateLabel;
+    if (cells[4]) cells[4].textContent = accountCreatedLabel(row.activityAt || row.createdAt);
     const view = tr.querySelector<HTMLElement>(".view-btn");
-    if (view && row.id) {
+    if (view) {
       view.setAttribute("data-user-id", row.id);
       if (view instanceof HTMLAnchorElement) {
         view.href = `/admin/info30?id=${encodeURIComponent(row.id)}`;
       }
     }
   });
+
+  // "No users match" note when the filters leave nobody. It lives in <tfoot>:
+  // patchTableRows reuses every <tbody> row as a data row.
+  let empty = table.querySelector<HTMLTableSectionElement>("tfoot[data-dc-users-empty]");
+  if (!data.users.length && !empty) {
+    empty = document.createElement("tfoot");
+    empty.setAttribute("data-dc-users-empty", "");
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = Math.max(1, table.querySelectorAll("thead th").length);
+    cell.style.cssText = "padding:22px;text-align:center;color:#64748b;";
+    cell.textContent = "No users match these filters.";
+    row.appendChild(cell);
+    empty.appendChild(row);
+    table.appendChild(empty);
+  }
+  if (empty) empty.hidden = data.users.length > 0;
+
+  if (footer) {
+    const spans = footer.querySelectorAll(".pager span");
+    if (spans[0]) spans[0].textContent = `Show ${data.users.length} out of ${data.total} entries`;
+    if (spans[1]) spans[1].textContent = data.total ? `Page ${data.page} of ${data.pages}` : "Page 0 of 0";
+    const setDisabled = (button: Element | null, disabled: boolean) => {
+      if (!(button instanceof HTMLElement)) return;
+      button.setAttribute("aria-disabled", String(disabled));
+      button.style.opacity = disabled ? "0.4" : "";
+      button.style.cursor = disabled ? "default" : "";
+    };
+    setDisabled(footer.querySelector('[aria-label="Previous page"]'), data.page <= 1);
+    setDisabled(footer.querySelector('[aria-label="Next page"]'), data.page >= data.pages);
+  }
 }
 
 function hydrateEvents(
@@ -1293,55 +1408,22 @@ async function fetchFeedbackAnalytics(filters?: {
   return (await res.json()) as FeedbackAnalyticsPayload;
 }
 
-const feedbackFilterState = {
-  period: "all",
-  date: "",
-  organization: "",
-  course: "",
-};
+/**
+ * Filter bars (Users "u27", Certificates "cert", Feedback "fb47"): one window
+ * listener for the whole session, calling the latest reload for that page so
+ * revisiting a page never stacks listeners on old, detached page copies.
+ */
+const filterReloads: Record<string, () => void> = {};
+let filterListenerAdded = false;
 
-function periodFromLabel(label: string) {
-  const text = label.trim().toLowerCase();
-  if (text === "today") return "today";
-  if (text === "this week") return "week";
-  if (text === "this month") return "month";
-  if (text === "this year") return "year";
-  return "all";
-}
-
-function wireFeedbackFilters(root: Element, reload: () => void) {
-  root.querySelectorAll(".period-bar button").forEach((button) => {
-    if (!(button instanceof HTMLButtonElement) || button.dataset.dcFbWired === "1") return;
-    button.dataset.dcFbWired = "1";
-    button.addEventListener("click", () => {
-      root.querySelectorAll(".period-bar button").forEach((node) => {
-        node.classList.remove("active");
-      });
-      button.classList.add("active");
-      feedbackFilterState.period = periodFromLabel(button.textContent || "");
-      feedbackFilterState.date = "";
-      reload();
-    });
+function onAdminFilterChange(prefix: string, reload: () => void) {
+  filterReloads[prefix] = reload;
+  if (filterListenerAdded) return;
+  filterListenerAdded = true;
+  window.addEventListener("dc-admin-filter-change", (event) => {
+    const prefix = (event as CustomEvent<{ prefix?: string }>).detail?.prefix || "";
+    filterReloads[prefix]?.();
   });
-
-  const host = root instanceof HTMLElement ? root : null;
-  if (host && host.dataset.dcFbFilterListener !== "1") {
-    host.dataset.dcFbFilterListener = "1";
-    window.addEventListener("dc-admin-filter-change", (event) => {
-      const detail = (event as CustomEvent<{
-        prefix?: string;
-        organization?: string;
-        course?: string;
-        date?: string;
-      }>).detail;
-      if (detail?.prefix !== "fb47") return;
-      feedbackFilterState.organization = detail.organization || "";
-      feedbackFilterState.course = detail.course || "";
-      feedbackFilterState.date = detail.date || "";
-      if (detail.date) feedbackFilterState.period = "all";
-      reload();
-    });
-  }
 }
 
 type CertBoardEvent = {
@@ -1374,7 +1456,10 @@ function certWorkflow(event: CertBoardEvent) {
   };
 }
 
+let certHydrateRequest = 0;
+
 async function hydrateCertificatesAdmin(root: Element, data: DashboardPayload) {
+  const request = ++certHydrateRequest;
   let events: Array<{
     id: string;
     title: string;
@@ -1386,6 +1471,8 @@ async function hydrateCertificatesAdmin(root: Element, data: DashboardPayload) {
     endsAt?: string;
     attendanceRequiredMinutes?: number;
     attachments?: { certificateTemplate?: string };
+    allowedCourses?: string[];
+    organizerEmail?: string;
   }> = [];
   let certificates: Array<{ eventId?: string; eventName?: string; status?: string }> = [];
   let attendance: Array<{
@@ -1474,9 +1561,52 @@ async function hydrateCertificatesAdmin(root: Element, data: DashboardPayload) {
     ensure(eventId, String(cert.eventName || "")).certCount += 1;
   }
 
-  const all = [...byEvent.values()].filter((event) =>
+  const unfiltered = [...byEvent.values()].filter((event) =>
     pipelineEvents.some((row) => row.id === event.id) || event.certCount > 0 || event.tapIn > 0,
   );
+
+  // Filter bar (Certificates page only): event date, organizer's organization, courses.
+  const filters = root.querySelector("#cert-date-btn") ? getAdminFilters("cert") : null;
+  let keep: Set<string> | null = null;
+  if (filters && (filters.period !== "all" || filters.date || filters.organization || filters.course)) {
+    const range = filterRange(filters);
+    const orgByEmail = new Map<string, string>();
+    if (filters.organization) {
+      const emails = [
+        ...new Set(events.map((event) => String(event.organizerEmail || "").trim().toLowerCase()).filter(Boolean)),
+      ];
+      if (emails.length) {
+        try {
+          const res = await fetch(`/api/admin/users?limit=200&emails=${encodeURIComponent(emails.join(","))}`, {
+            cache: "no-store",
+            credentials: "include",
+          });
+          const payload = res.ok
+            ? ((await res.json()) as { users?: Array<{ email?: string; organizationPart?: string }> })
+            : null;
+          for (const user of payload?.users || []) {
+            orgByEmail.set(String(user.email || "").toLowerCase(), String(user.organizationPart || ""));
+          }
+        } catch {
+          /* no organizer details: nothing matches the organization */
+        }
+      }
+    }
+    keep = new Set(
+      events
+        .filter(
+          (event) =>
+            (!range || inRange(new Date(campusTime(event.startsAt)), range)) &&
+            matchesOrganization(orgByEmail.get(String(event.organizerEmail || "").toLowerCase()), filters.organization) &&
+            matchesAnyCourse(event.allowedCourses, filters.course),
+        )
+        .map((event) => event.id),
+    );
+  }
+  // A newer filter choice already started another refresh.
+  if (request !== certHydrateRequest) return;
+  const all = keep ? unfiltered.filter((event) => keep.has(event.id)) : unfiltered;
+  if (keep) certificates = certificates.filter((cert) => keep.has(String(cert.eventId || "")));
 
   const needingAttention = all.filter((event) => {
     const workflow = certWorkflow(event);
@@ -1587,10 +1717,9 @@ async function hydrateCertificatesAdmin(root: Element, data: DashboardPayload) {
   setStatByLabel(root, "Events with Certificates", eventsWithCerts);
   setStatByLabel(root, "Manual Eligibility Reviews", reviews);
 
-  const tableRows = (all.length ? all : pipelineEvents.map((event) => ensure(event.id, event.title, event.status))).slice(
-    0,
-    200,
-  );
+  const tableRows = (
+    all.length || keep ? all : pipelineEvents.map((event) => ensure(event.id, event.title, event.status))
+  ).slice(0, 200);
   patchTableRows(root.querySelector(".cert-table"), tableRows, (tr, event) => {
     const workflow = certWorkflow(event);
     const cells = tr.querySelectorAll("td");
@@ -2051,6 +2180,14 @@ export function AdminDataBridge() {
     // Certificates board: lean APIs only — paint before heavy dashboard.
     let certsHydrated = false;
     if (CERT_PAGES.has(pageId)) {
+      if (pageId === "cert45") {
+        // Filter bar: rebuild the board for the new choice, from page 1 of the table.
+        onAdminFilterChange("cert", () => {
+          const table = root.querySelector(".cert-table") as (Element & { __dcPager?: { page: number } }) | null;
+          if (table?.__dcPager) table.__dcPager.page = 1;
+          void hydrateCertificatesAdmin(root, emptyDashboardShell([]));
+        });
+      }
       await hydrateCertificatesAdmin(root, emptyDashboardShell([]));
       certsHydrated = true;
       if (cancelled) return;
@@ -2168,11 +2305,14 @@ export function AdminDataBridge() {
       pageId === "scollection48" ||
       pageId === "fcollection48"
     ) {
+      // Only the Feedback page has the filter bar; the other feedback pages show everything.
       const reloadFeedback = async () => {
-        const feedbackAnalytics = await fetchFeedbackAnalytics(feedbackFilterState);
+        const feedbackAnalytics = await fetchFeedbackAnalytics(
+          pageId === "feedback47" ? getAdminFilters("fb47") : undefined,
+        );
         if (feedbackAnalytics) hydrateFeedbackAdmin(root, feedbackAnalytics, pageId);
       };
-      if (pageId === "feedback47") wireFeedbackFilters(root, () => void reloadFeedback());
+      if (pageId === "feedback47") onAdminFilterChange("fb47", () => void reloadFeedback());
       await reloadFeedback();
     }
     if (CERT_PAGES.has(pageId) && !certsHydrated && data) {

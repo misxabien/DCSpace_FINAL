@@ -37,9 +37,28 @@ type FeedbackRow = {
   createdAt?: string;
 };
 
+let editTracking = false;
+
+/** Remember which profile fields the student has typed in (cleared after Save). */
+function trackEditedFields() {
+  if (editTracking) return;
+  editTracking = true;
+  document.addEventListener(
+    "input",
+    (event) => {
+      if (event.target instanceof HTMLInputElement) event.target.dataset.dcEdited = "1";
+    },
+    true,
+  );
+}
+
 function setInputValue(selector: string, value: string) {
   const input = document.querySelector<HTMLInputElement>(selector);
   if (!input) return;
+  trackEditedFields();
+  // This page re-reads the profile every 30 seconds: leave a field alone while
+  // the student is typing in it or has changed it, or the edit is wiped.
+  if (input.dataset.dcEdited === "1" || document.activeElement === input) return;
   input.value = value;
   input.setAttribute("value", value);
 }

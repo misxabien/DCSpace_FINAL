@@ -3,7 +3,12 @@ import { eventsCollection } from "@/lib/events/types";
 import { feedbackCollection } from "@/lib/user-server/activity";
 import { getUserDb } from "@/lib/user-server/get-user-db";
 import { registrationsCollection } from "@/lib/user-server/portal";
-import { courseLabel } from "@/lib/labels/academic";
+import {
+  filterRange,
+  inRange,
+  matchesCourse,
+  matchesOrganization,
+} from "@/lib/admin/filter-match";
 
 export type FeedbackCategoryRating = {
   label: string;
@@ -101,50 +106,6 @@ export type FeedbackAnalyticsFilters = {
   eventId?: string;
 };
 
-function periodStart(period: FeedbackAnalyticsFilters["period"]) {
-  const now = new Date();
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  switch (period) {
-    case "today":
-      return start.toISOString();
-    case "week":
-      start.setDate(start.getDate() - 7);
-      return start.toISOString();
-    case "month":
-      start.setDate(start.getDate() - 30);
-      return start.toISOString();
-    case "year":
-      start.setDate(start.getDate() - 365);
-      return start.toISOString();
-    default:
-      return "";
-  }
-}
-
-function sameDay(iso: string, dayIso: string) {
-  const date = new Date(iso);
-  const day = new Date(dayIso);
-  if (Number.isNaN(date.getTime()) || Number.isNaN(day.getTime())) return false;
-  return (
-    date.getFullYear() === day.getFullYear() &&
-    date.getMonth() === day.getMonth() &&
-    date.getDate() === day.getDate()
-  );
-}
-
-function matchesPeriod(createdAt: string, filters: FeedbackAnalyticsFilters) {
-  if (filters.date) {
-    const day = new Date(filters.date);
-    if (!Number.isNaN(day.getTime())) {
-      return sameDay(createdAt, day.toISOString());
-    }
-  }
-  const start = periodStart(filters.period || "all");
-  if (!start) return true;
-  const stamp = new Date(createdAt).getTime();
-  return Number.isFinite(stamp) && stamp >= new Date(start).getTime();
-}
 
 /** Aggregate real user feedback from MongoDB for admin analysis panels. */
 export async function loadFeedbackAnalytics(
@@ -186,30 +147,21 @@ export async function loadFeedbackAnalytics(
     ]),
   );
 
-  let feedbackDocs = feedbackDocsRaw.filter((row) =>
-    matchesPeriod(String(row.createdAt || ""), filters),
-  );
+  // Today / This Week / This Month / This Year or a picked day, on campus time.
+  const range = filterRange(filters);
+  let feedbackDocs = feedbackDocsRaw.filter((row) => inRange(row.createdAt, range));
 
   if (filters.organization) {
-    const org = filters.organization.toLowerCase();
     feedbackDocs = feedbackDocs.filter((row) => {
-      const email = String(row.email || "").trim().toLowerCase();
-      const profile = userByEmail.get(email);
-      return profile?.organization?.toLowerCase().includes(org);
+      const profile = userByEmail.get(String(row.email || "").trim().toLowerCase());
+      return matchesOrganization(profile?.organization, filters.organization);
     });
   }
 
   if (filters.course) {
-    const course = filters.course.toLowerCase();
     feedbackDocs = feedbackDocs.filter((row) => {
-      const email = String(row.email || "").trim().toLowerCase();
-      const profile = userByEmail.get(email);
-      // Match the stored code and its display name ("bs-information-technology" / "BS Information Technology").
-      const stored = String(profile?.course || "");
-      return (
-        stored.toLowerCase().includes(course) ||
-        courseLabel(stored).toLowerCase().includes(course)
-      );
+      const profile = userByEmail.get(String(row.email || "").trim().toLowerCase());
+      return matchesCourse(profile?.course, filters.course);
     });
   }
 

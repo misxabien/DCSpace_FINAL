@@ -100,6 +100,36 @@ export const FILTER_DROPDOWN_PAGES: Record<string, string> = {
   user27: "u27",
 };
 
+export type AdminFilterState = {
+  period: "today" | "week" | "month" | "year" | "all";
+  /** Picked day as YYYY-MM-DD (the day clicked, not shifted to UTC). */
+  date: string;
+  organization: string;
+  course: string;
+};
+
+const EMPTY_FILTERS: AdminFilterState = { period: "all", date: "", organization: "", course: "" };
+const currentFilters: Record<string, AdminFilterState> = {};
+
+/** The filter bar's current choices for a page (pages read this on every refresh). */
+export function getAdminFilters(prefix: string): AdminFilterState {
+  return { ...(currentFilters[prefix] || EMPTY_FILTERS) };
+}
+
+function periodFromLabel(label: string): AdminFilterState["period"] {
+  const text = label.trim().toLowerCase();
+  if (text === "today") return "today";
+  if (text === "this week") return "week";
+  if (text === "this month") return "month";
+  if (text === "this year") return "year";
+  return "all";
+}
+
+/** The picked calendar day; toISOString() would give the day before in UTC+8. */
+function dayKey(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function isNested(name: string) {
   return NESTED_PREFIXES.some((p) => name.startsWith(p));
 }
@@ -177,20 +207,66 @@ export function bindAdminFilterDropdowns(root: ParentNode, prefix: string) {
   let selectedCourse = "";
   let selectedOrg = "";
   let selectedDate: Date | null = null;
+  let selectedPeriod: AdminFilterState["period"] = "all";
   let viewYear = new Date().getFullYear();
   let viewMonth = new Date().getMonth();
+  currentFilters[prefix] = { ...EMPTY_FILTERS };
 
   const emitChange = () => {
+    const state: AdminFilterState = {
+      period: selectedDate ? "all" : selectedPeriod,
+      date: selectedDate ? dayKey(selectedDate) : "",
+      organization: selectedOrg,
+      course: selectedCourse,
+    };
+    currentFilters[prefix] = state;
     window.dispatchEvent(
-      new CustomEvent("dc-admin-filter-change", {
-        detail: {
-          prefix,
-          organization: selectedOrg,
-          course: selectedCourse,
-          date: selectedDate ? selectedDate.toISOString().slice(0, 10) : "",
-        },
-      }),
+      new CustomEvent("dc-admin-filter-change", { detail: { prefix, ...state } }),
     );
+  };
+
+  // Today / This Week / This Month / This Year / All Time.
+  const periodButtons = Array.from(root.querySelectorAll<HTMLButtonElement>(".period-bar button"));
+  const markPeriod = (active: HTMLButtonElement | null) => {
+    periodButtons.forEach((btn) => {
+      const on = btn === active;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  };
+  // The lists start unfiltered, so "All Time" is the true starting choice.
+  markPeriod(periodButtons.find((btn) => periodFromLabel(btn.textContent || "") === "all") || null);
+  const onPeriodClick = (event: Event) => {
+    const btn = event.currentTarget as HTMLButtonElement;
+    event.preventDefault();
+    // The page's own script only moved the highlight; this replaces it.
+    event.stopImmediatePropagation();
+    selectedPeriod = periodFromLabel(btn.textContent || "");
+    selectedDate = null; // a time range replaces a picked day
+    if (dateLabel) dateLabel.textContent = "Select Date";
+    dateBtn.setAttribute("aria-label", "Select date");
+    markPeriod(btn);
+    emitChange();
+  };
+  periodButtons.forEach((btn) => btn.addEventListener("click", onPeriodClick, true));
+
+  /** "All organizations" / "All courses" row at the top of a menu. */
+  const allOption = (label: string, active: boolean, onPick: () => void) => {
+    const opt = document.createElement("button");
+    opt.type = "button";
+    opt.className = cn.option;
+    opt.setAttribute("role", "option");
+    opt.textContent = label;
+    opt.style.fontWeight = "700";
+    if (active) opt.classList.add("is-active");
+    opt.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onPick();
+      closeAll();
+      emitChange();
+    });
+    return opt;
   };
 
   const closeAll = () => {
@@ -210,6 +286,13 @@ export function bindAdminFilterDropdowns(root: ParentNode, prefix: string) {
 
   const renderCourseMenu = () => {
     courseMenu.innerHTML = "";
+    courseMenu.appendChild(
+      allOption("All courses", !selectedCourse, () => {
+        selectedCourse = "";
+        if (courseLabel) courseLabel.textContent = "Select Course";
+        courseBtn.setAttribute("aria-label", "Select course");
+      }),
+    );
     COURSES.forEach((name) => {
       const opt = document.createElement("button");
       opt.type = "button";
@@ -233,6 +316,13 @@ export function bindAdminFilterDropdowns(root: ParentNode, prefix: string) {
 
   const renderOrgMenu = () => {
     orgMenu.innerHTML = "";
+    orgMenu.appendChild(
+      allOption("All organizations", !selectedOrg, () => {
+        selectedOrg = "";
+        if (orgLabel) orgLabel.textContent = "Select Organization";
+        orgBtn.setAttribute("aria-label", "Select organization");
+      }),
+    );
     ORG_ITEMS.forEach((item) => {
       if (item.type === "section") {
         const el = document.createElement("div");
@@ -353,12 +443,33 @@ export function bindAdminFilterDropdowns(root: ParentNode, prefix: string) {
         viewMonth = cellDate.getMonth();
         if (dateLabel) dateLabel.textContent = formatDate(cellDate);
         dateBtn.setAttribute("aria-label", `Selected date: ${formatDate(cellDate)}`);
+        markPeriod(null); // a picked day replaces the time range
         closeAll();
         emitChange();
       });
       grid.appendChild(btn);
     }
     dateMenu.appendChild(grid);
+
+    if (selectedDate) {
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.textContent = "Clear date";
+      clear.style.cssText =
+        "display:block;width:100%;margin-top:8px;padding:8px;border:none;border-radius:8px;background:rgba(68,138,255,0.1);color:#1357c9;font:inherit;font-weight:600;cursor:pointer;";
+      clear.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedDate = null;
+        selectedPeriod = "all";
+        if (dateLabel) dateLabel.textContent = "Select Date";
+        dateBtn.setAttribute("aria-label", "Select date");
+        markPeriod(periodButtons.find((b) => periodFromLabel(b.textContent || "") === "all") || null);
+        closeAll();
+        emitChange();
+      });
+      dateMenu.appendChild(clear);
+    }
   };
 
   const onDateClick = (e: Event) => {
@@ -419,6 +530,7 @@ export function bindAdminFilterDropdowns(root: ParentNode, prefix: string) {
   document.addEventListener("keydown", onKey);
 
   return () => {
+    periodButtons.forEach((btn) => btn.removeEventListener("click", onPeriodClick, true));
     dateBtn.removeEventListener("click", onDateClick);
     orgBtn.removeEventListener("click", onOrgClick);
     courseBtn.removeEventListener("click", onCourseClick);

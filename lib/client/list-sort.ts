@@ -98,6 +98,8 @@ export function wireListSorts(root: ParentNode | null) {
       };
 
       const choose = (dir: Dir) => (event: Event) => {
+        // Taken over later by a server-side sort (Users page): let that handler run.
+        if (asc.dataset.sort || desc.dataset.sort) return;
         event.preventDefault();
         // The Events page also ships a one-off sort; this one replaces it.
         event.stopImmediatePropagation();

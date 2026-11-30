@@ -317,6 +317,10 @@ export function useProfileHydration() {
             saveAuthSession(current.token, result.profile);
           }
           syncProfileToLegacyStorage(result.profile);
+          // Saved: the fields follow the stored profile again.
+          document.querySelectorAll<HTMLElement>("[data-dc-edited]").forEach((el) => {
+            delete el.dataset.dcEdited;
+          });
           applyProfileToDom(result.profile);
         } catch (error) {
           showPhotoHint(
