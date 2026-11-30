@@ -17,6 +17,7 @@ import {
   applyTopbarAvatar,
   readCachedAccountImages,
 } from "@/lib/profile-images";
+import { readAuthSession } from "@/lib/user-api";
 
 const SIDEBAR_STORAGE_KEY = "dc_sidebar_collapsed";
 
@@ -83,8 +84,26 @@ export function Sidebar() {
   }
 
   useEffect(() => {
-    const { photoUrl } = readCachedAccountImages();
-    applyTopbarAvatar(photoUrl);
+    // The top bar is part of each page's HTML, which is put in a frame after
+    // this runs: without the later passes every page except My Profile kept
+    // the default icon instead of the user's photo.
+    const sync = () => {
+      const { photoUrl } = readCachedAccountImages();
+      applyTopbarAvatar(photoUrl || readAuthSession()?.user.photoUrl || "");
+    };
+    sync();
+    const raf = window.requestAnimationFrame(sync);
+    const t1 = window.setTimeout(sync, 50);
+    const t2 = window.setTimeout(sync, 250);
+    window.addEventListener("dc-legacy-content-ready", sync);
+    window.addEventListener("dcspace-profile-updated", sync);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.removeEventListener("dc-legacy-content-ready", sync);
+      window.removeEventListener("dcspace-profile-updated", sync);
+    };
   }, [user?.name, pathname]);
 
   const navItems = hydrated ? getNavItemsForRole(isOrganizer) : STUDENT_NAV_ITEMS;

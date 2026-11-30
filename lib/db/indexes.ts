@@ -28,7 +28,11 @@ const USER_DB_INDEXES: Record<string, IndexSpec[]> = {
   certificates: [{ key: { email: 1, createdAt: -1 } }, { key: { eventId: 1, email: 1 } }, { key: { createdAt: -1 } }],
   saved_events: [{ key: { email: 1 }, ci: true }, { key: { eventIds: 1 } }],
   event_gallery: [{ key: { eventId: 1, createdAt: -1 } }],
-  user_activities: [{ key: { createdAt: -1 } }, { key: { actorEmail: 1, createdAt: -1 }, ci: true }],
+  user_activities: [
+    { key: { createdAt: -1 } },
+    { key: { actorEmail: 1, createdAt: -1 }, ci: true },
+    { key: { targetId: 1, createdAt: 1 } },
+  ],
   admin_reports: [{ key: { generatedAt: -1 } }, { key: { source: 1, eventId: 1 } }],
   event_reports: [{ key: { eventId: 1 } }],
   reservationStatuses: [{ key: { eventId: 1 } }],

@@ -12,6 +12,7 @@ import {
 } from "@/lib/legacy-dom-patch";
 import { startSmartPoll } from "@/lib/client/smart-poll";
 import { attachTablePager } from "@/lib/client/table-pager";
+import { wireListSorts } from "@/lib/client/list-sort";
 import { parseDurationToMinutes } from "@/lib/certificates/duration";
 import {
   courseCode,
@@ -5409,6 +5410,7 @@ export function AdminOpsBridge() {
         }
         if (pageId === "report51" || pageId === "reportgen53") wireReportsDownload();
         if (pageId === "user27") wireUser27Views(root);
+        if (root instanceof Element) wireListSorts(root);
         wireLiveSearch(root);
         syncProfileInitials();
       } catch {

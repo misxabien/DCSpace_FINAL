@@ -467,10 +467,11 @@ function fillEventDetails(root: ParentNode, event: LiveEvent) {
       : "Approved by: —";
   }
 
-  const adminNote = root.querySelector(".admin-note, .notes-panel .note-body, [data-admin-note]");
+  const adminNote = root.querySelector(".admin-note, [data-admin-note]");
   if (adminNote && event.reviewNote) {
     adminNote.textContent = event.reviewNote;
   }
+  renderNotesHistory(root, event.id);
 
   // Clear static Interest Metrics / demo copy that isn't live-hydrated here.
   root.querySelectorAll(".interest-metrics .metric-value, .approved-extras .metric-value").forEach((el) => {
@@ -551,6 +552,126 @@ function fillEventDetails(root: ParentNode, event: LiveEvent) {
     showApprovedActionGroup(event.status);
     ensureDeleteButton(actions);
   }
+}
+
+type AdminNote = { text: string; action: string; by: string; at: string };
+
+const NOTES_CACHE_MS = 30_000;
+const notesCache = new Map<string, { notes: AdminNote[]; fetchedAt: number }>();
+
+const NOTE_ACTION: Record<string, { label: string; bg: string; fg: string }> = {
+  approved: { label: "Approved", bg: "#c8f5cb", fg: "#0f7a14" },
+  live: { label: "Live", bg: "#c8f5cb", fg: "#0f7a14" },
+  completed: { label: "Completed", bg: "#c8f5cb", fg: "#0f7a14" },
+  rejected: { label: "Rejected", bg: "#f8d0d0", fg: "#a52a2a" },
+  cancelled: { label: "Cancelled", bg: "#f8d0d0", fg: "#a52a2a" },
+  revision: { label: "Revision requested", bg: "#fdecc8", fg: "#8a5a00" },
+  postponed: { label: "Postponed", bg: "#fdecc8", fg: "#8a5a00" },
+  pending: { label: "Pending", bg: "#fdecc8", fg: "#8a5a00" },
+};
+
+async function loadEventNotes(eventId: string): Promise<AdminNote[] | null> {
+  const cached = notesCache.get(eventId);
+  if (cached && Date.now() - cached.fetchedAt < NOTES_CACHE_MS) return cached.notes;
+  try {
+    const res = await fetch(`/api/admin/events/${encodeURIComponent(eventId)}/notes`, { cache: "no-store" });
+    if (!res.ok) return cached?.notes || null;
+    const data = (await res.json()) as { notes?: AdminNote[] };
+    const notes = Array.isArray(data.notes) ? data.notes : [];
+    notesCache.set(eventId, { notes, fetchedAt: Date.now() });
+    return notes;
+  } catch {
+    return cached?.notes || null;
+  }
+}
+
+function formatNoteDate(value: string) {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function paintNotes(panel: HTMLElement, notes: AdminNote[]) {
+  const dir = panel.dataset.dcNotesSort === "desc" ? "desc" : "asc";
+  const key = `${dir}|${JSON.stringify(notes)}`;
+  if (panel.dataset.dcNotesKey === key) return; // unchanged since the last refresh
+  panel.dataset.dcNotesKey = key;
+
+  panel.querySelectorAll("[data-dc-note]").forEach((el) => el.remove());
+  const sortBar = panel.querySelector<HTMLElement>(".notes-sort");
+  const time = (note: AdminNote) => new Date(note.at).getTime() || 0;
+  const ordered = [...notes].sort((a, b) => (time(a) - time(b)) * (dir === "desc" ? -1 : 1));
+
+  if (!ordered.length) {
+    const empty = document.createElement("p");
+    empty.dataset.dcNote = "1";
+    empty.style.cssText = "margin:4px 0 8px;color:#64748b;font-size:14px;";
+    empty.textContent = "No admin notes for this event yet.";
+    panel.insertBefore(empty, sortBar);
+  }
+  for (const note of ordered) {
+    const action = NOTE_ACTION[note.action];
+    const card = document.createElement("article");
+    card.className = "note-card";
+    card.dataset.dcNote = "1";
+    const top = document.createElement("div");
+    top.className = "note-card-top";
+    top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;";
+    const label = document.createElement("span");
+    label.className = "label";
+    label.textContent = "Admin Note:";
+    top.appendChild(label);
+    if (action) {
+      // Not "status-pill": the page turns those into a Resolve toggle.
+      const pill = document.createElement("span");
+      pill.style.cssText = `display:inline-flex;align-items:center;height:26px;padding:0 14px;border-radius:999px;font-size:12px;font-weight:700;background:${action.bg};color:${action.fg};`;
+      pill.textContent = action.label;
+      top.appendChild(pill);
+    }
+    const body = document.createElement("div");
+    body.className = "note-body";
+    body.textContent = note.text;
+    card.append(top, body);
+    const meta = [note.by, formatNoteDate(note.at)].filter(Boolean).join(" · ");
+    if (meta) {
+      const small = document.createElement("div");
+      small.style.cssText = "margin-top:8px;color:#64748b;font-size:12px;";
+      small.textContent = meta;
+      card.appendChild(small);
+    }
+    panel.insertBefore(card, sortBar);
+  }
+  // Sorting only means something with two or more notes.
+  if (sortBar) sortBar.style.display = ordered.length > 1 ? "" : "none";
+}
+
+/** Admin Notes History from real review notes (the page design shipped sample notes). */
+function renderNotesHistory(root: ParentNode, eventId: string) {
+  const panel = root.querySelector<HTMLElement>(".notes-panel");
+  if (!panel || !eventId) return;
+  // Never show the design's sample notes as if they were real.
+  panel.querySelectorAll(".note-card:not([data-dc-note])").forEach((el) => el.remove());
+
+  const sortBar = panel.querySelector<HTMLElement>(".notes-sort");
+  if (sortBar && sortBar.dataset.dcWired !== "1") {
+    sortBar.dataset.dcWired = "1";
+    const buttons = Array.from(sortBar.querySelectorAll<HTMLButtonElement>("button"));
+    buttons.forEach((button) => {
+      const dir = /descending/i.test(button.textContent || "") ? "desc" : "asc";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        panel.dataset.dcNotesSort = dir;
+        buttons.forEach((other) => other.classList.toggle("active", other === button));
+        const cached = notesCache.get(panel.dataset.dcNotesEvent || "");
+        if (cached) paintNotes(panel, cached.notes);
+      });
+    });
+  }
+
+  panel.dataset.dcNotesEvent = eventId;
+  void loadEventNotes(eventId).then((notes) => {
+    if (notes && panel.dataset.dcNotesEvent === eventId) paintNotes(panel, notes);
+  });
 }
 
 /** Red "Delete Event" button, always last in the action row. */
