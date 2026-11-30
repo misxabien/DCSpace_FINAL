@@ -632,10 +632,12 @@ export function StudentDataBridge() {
     // What the cards last showed; background refreshes with identical data skip
     // the re-render (no flicker, no repeated image loads).
     let lastRenderKey = "";
+    let eventsInFlight = false;
 
     const injectEvents = async () => {
       if (!window.DCEvents) return;
 
+      eventsInFlight = true;
       try {
         let events: SanitizedEvent[] = [];
         let registrations: Array<{ eventId?: string; status?: string; eventTitle?: string }> = [];
@@ -930,6 +932,8 @@ export function StudentDataBridge() {
         window.dispatchEvent(new CustomEvent("dc-events-ready"));
       } catch {
         /* keep existing list */
+      } finally {
+        eventsInFlight = false;
       }
     };
 
@@ -1601,8 +1605,18 @@ export function StudentDataBridge() {
       refreshLegacyEventViews(pathname);
     };
 
+    // On a first visit the page's own script (event-details.js, …) can finish
+    // loading after the first render, which then ran without it: the details
+    // stayed on "Loading" and Save/Share did nothing until the next refresh.
+    // Render again with the data we already have once every script is in.
+    const onScriptsReady = () => {
+      if (lastRenderKey) refreshLegacyEventViews(pathname);
+      else if (!eventsInFlight) runWithSavedSync();
+    };
+
     window.addEventListener("dc-saved-changed", onSavedChanged);
     window.addEventListener("dc-events-ready", onEventsReady);
+    window.addEventListener("dc-legacy-scripts-ready", onScriptsReady);
     window.addEventListener("dc-join-event", onJoinEvent as EventListener);
     window.addEventListener("dc-submit-event", onSubmitEvent as EventListener);
 
@@ -1677,6 +1691,7 @@ export function StudentDataBridge() {
       stopPoll();
       window.removeEventListener("dc-saved-changed", onSavedChanged);
       window.removeEventListener("dc-events-ready", onEventsReady);
+      window.removeEventListener("dc-legacy-scripts-ready", onScriptsReady);
       window.removeEventListener("dc-join-event", onJoinEvent as EventListener);
       window.removeEventListener("dc-submit-event", onSubmitEvent as EventListener);
       window.removeEventListener("focus", onFocusRefresh);

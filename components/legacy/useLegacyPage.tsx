@@ -92,6 +92,12 @@ export function useLegacyScripts(
           }
         }
       }
+      // Data bridges render again once the page's own scripts are all loaded.
+      if (!cancelled && scripts.length) {
+        window.dispatchEvent(
+          new CustomEvent("dc-legacy-scripts-ready", { detail: { id: pageKey } }),
+        );
+      }
     }
 
     void run();
