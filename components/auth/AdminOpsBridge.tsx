@@ -5280,6 +5280,35 @@ function paintInitialsAvatar(el: HTMLElement | null, name: string, fontPx: numbe
   el.style.userSelect = "none";
 }
 
+/**
+ * A note under the participant table when there is nobody to list (it used to
+ * stay blank, so an event with no participants looked broken). "" hides it.
+ */
+function setListp44Empty(message: string) {
+  const table = document.querySelector<HTMLTableElement>(".listp-table");
+  if (!table) return;
+  let foot = table.querySelector<HTMLTableSectionElement>("tfoot[data-dc-listp-empty]");
+  if (!message) {
+    if (foot) foot.hidden = true;
+    return;
+  }
+  if (!foot) {
+    // <tfoot>: patchTableRows reuses every <tbody> row as a data row.
+    foot = document.createElement("tfoot");
+    foot.setAttribute("data-dc-listp-empty", "");
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = Math.max(1, table.querySelectorAll("thead th").length);
+    cell.style.cssText = "padding:28px 16px;text-align:center;color:#64748b;font-size:14px;";
+    row.appendChild(cell);
+    foot.appendChild(row);
+    table.appendChild(foot);
+  }
+  const cell = foot.querySelector("td");
+  if (cell) cell.textContent = message;
+  foot.hidden = false;
+}
+
 function renderListp44Table(participants: ListpParticipant[], selectedEmail = "") {
   const selected = selectedEmail.trim().toLowerCase();
   patchTableRows(document.querySelector(".listp-table"), participants, (tr, row, index) => {
@@ -5411,6 +5440,11 @@ async function hydrateListp44() {
   // or invents attendance clocks. Prefer an empty state if the API has nothing.
 
   if (!allParticipants.length) {
+    setListp44Empty(
+      eventId
+        ? "No participants yet. People show up here once they register for this event or tap in at it."
+        : "No event selected. Open an event from Attendance Records to see its participants.",
+    );
     ensureListp44FilterWrap(root);
     clearListpParticipantDetail();
     return;
@@ -5421,6 +5455,7 @@ async function hydrateListp44() {
 
   const renderParticipants = (participants: ListpParticipant[]) => {
     displayedParticipants = participants;
+    setListp44Empty(participants.length ? "" : "No participants match this filter.");
     const preferredEmail = readListpSelectedEmail(root);
     const selectedIndex = preferredEmail
       ? participants.findIndex((item) => item.email.toLowerCase() === preferredEmail)
