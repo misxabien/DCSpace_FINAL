@@ -523,6 +523,121 @@ function wireSchool30UserFilter(
   });
 }
 
+type ParticipantEventSummary = Partial<
+  Record<
+    | "registered"
+    | "attended"
+    | "organized"
+    | "saved"
+    | "certificates"
+    | "feedback"
+    | "approved"
+    | "rejected"
+    | "certificatesGenerated"
+    | "reportsGenerated",
+    number
+  >
+>;
+
+const ACCOUNT_ACTIVITY_LABEL: Record<string, string> = {
+  user_registered: "Registered account",
+  user_login: "Signed in",
+  event_submitted: "Submitted an event",
+  event_joined: "Joined an event",
+  event_approved: "Approved an event",
+  event_rejected: "Rejected an event",
+  event_live: "Set an event live",
+  event_completed: "Marked an event complete",
+  event_postponed: "Postponed an event",
+  event_revision_requested: "Requested revisions",
+  event_deleted: "Deleted an event",
+  account_updated: "Account updated",
+  attendance_recorded: "Attendance recorded",
+  feedback_submitted: "Submitted feedback",
+  certificate_generated: "Generated a certificate",
+};
+
+/**
+ * Event Summary tiles (students/faculty and admin accounts) and Recent Account
+ * Activity on Participant Details — they used to keep the design's zeros and
+ * sample items. Counts match the lists behind each tile.
+ */
+function applyParticipantEventSummary(
+  summary?: ParticipantEventSummary | null,
+  activity?: Array<{ type: string; title: string; at: string }> | null,
+) {
+  if (summary) {
+    const byLabel: Record<string, number | undefined> = {
+      "events registered": summary.registered,
+      "events attended": summary.attended,
+      "events organized": summary.organized,
+      "events saved": summary.saved,
+      "certificates earned": summary.certificates,
+      "feedback submitted": summary.feedback,
+      "events approved": summary.approved,
+      "events rejected": summary.rejected,
+      "certificates generated": summary.certificatesGenerated,
+      "reports generated": summary.reportsGenerated,
+    };
+    document
+      .querySelectorAll("#participant-event-summary .stat-tile, #admin-event-summary .stat-tile")
+      .forEach((tile) => {
+        const label = (tile.querySelector(".stat-label")?.textContent || "").trim().toLowerCase();
+        const valueEl = tile.querySelector(".stat-value");
+        const value = byLabel[label];
+        if (valueEl && typeof value === "number") valueEl.textContent = String(value);
+      });
+  }
+
+  if (!activity) return;
+  const section = Array.from(document.querySelectorAll("section.info-card")).find(
+    (card) => (card.querySelector("h3")?.textContent || "").trim().toLowerCase() === "recent account activity",
+  );
+  const list = section?.querySelector<HTMLElement>(".activity-list");
+  if (!list) return;
+  list.querySelectorAll("[data-dc-activity]").forEach((el) => el.remove());
+  // The design's sample entries never show; only real activity does.
+  list.querySelectorAll<HTMLElement>(".activity-item").forEach((el) => {
+    el.style.setProperty("display", "none", "important");
+  });
+  const before = list.querySelector(".dc-empty-activity");
+  for (const row of activity) {
+    const item = document.createElement("article");
+    item.className = "activity-item";
+    item.dataset.dcActivity = "1";
+    const dot = document.createElement("span");
+    dot.className = "activity-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const body = document.createElement("div");
+    body.className = "activity-body";
+    const head = document.createElement("div");
+    head.className = "activity-head";
+    const label = document.createElement("strong");
+    label.textContent = ACCOUNT_ACTIVITY_LABEL[row.type] || row.type.replace(/_/g, " ");
+    const time = document.createElement("time");
+    time.textContent = formatWhen(row.at);
+    if (row.at) time.dateTime = row.at;
+    head.append(label, time);
+    body.appendChild(head);
+    if (row.title) {
+      const text = document.createElement("p");
+      text.textContent = row.title;
+      body.appendChild(text);
+    }
+    item.append(dot, body);
+    list.insertBefore(item, before);
+  }
+  let empty = list.querySelector<HTMLElement>(".dc-empty-activity");
+  if (!empty && !activity.length) {
+    empty = document.createElement("p");
+    empty.className = "dc-empty-activity";
+    empty.style.cssText = "margin:8px 0 0;color:#64748b;font-size:13px;";
+    empty.textContent = "No recent activity yet.";
+    list.appendChild(empty);
+  }
+  if (empty) empty.style.display = activity.length ? "none" : "";
+}
+
 function applyParticipantAttendanceSummary(
   summary?: {
     attendanceCompleted?: number;
@@ -753,6 +868,8 @@ async function hydrateUserInfo() {
       absences: number;
       attendanceRate: number;
     };
+    eventSummary?: ParticipantEventSummary;
+    recentActivity?: Array<{ type: string; title: string; at: string }>;
   }>(`/api/admin/users/${encodeURIComponent(id)}`);
   if (!data?.user) return;
   const user = data.user;
@@ -775,6 +892,7 @@ async function hydrateUserInfo() {
   fillAccountStatus(user);
 
   applyParticipantAttendanceSummary(data.attendanceSummary);
+  applyParticipantEventSummary(data.eventSummary, data.recentActivity);
 
   const makeAdmin = document.querySelector<HTMLButtonElement>(
     '#participant-actions button[aria-label="Make Admin"]',
@@ -4082,6 +4200,8 @@ async function hydrateNew41() {
       absences: number;
       attendanceRate: number;
     };
+    eventSummary?: ParticipantEventSummary;
+    recentActivity?: Array<{ type: string; title: string; at: string }>;
   }>(`/api/admin/users/${encodeURIComponent(id)}`);
   if (!data?.user) return;
   const user = data.user;
@@ -4105,6 +4225,7 @@ async function hydrateNew41() {
   setInput("field-org-pos", humanizeCode(posPart));
   fillAccountStatus(user);
   applyParticipantAttendanceSummary(data.attendanceSummary);
+  applyParticipantEventSummary(data.eventSummary, data.recentActivity);
 
   // wire stat tile links to pass the user id
   const links: Record<string, string> = {

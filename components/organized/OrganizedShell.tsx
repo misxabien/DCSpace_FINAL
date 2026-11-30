@@ -94,7 +94,8 @@ export function OrganizedShell({
             </div>
             <div className="main__tools">
               <span className="main__user-name">{displayName}</span>
-              <Link className={`tool-btn ${styles.toolBtn}`} href="/profile" aria-label="Profile">
+              {/* tool-btn--avatar: the shared top-bar code puts the user's photo here. */}
+              <Link className={`tool-btn tool-btn--avatar ${styles.toolBtn}`} href="/profile" aria-label="Profile">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
                 </svg>
@@ -143,7 +144,8 @@ export function OrganizedShell({
             <h1 className={`main__greeting ${styles.greeting}`}>{title}</h1>
             <div className={`main__tools ${styles.tools}`}>
               <span className={`main__user-name ${styles.userName}`}>{displayName}</span>
-              <Link className={`tool-btn ${styles.toolBtn}`} href="/profile" aria-label="Profile">
+              {/* tool-btn--avatar: the shared top-bar code puts the user's photo here. */}
+              <Link className={`tool-btn tool-btn--avatar ${styles.toolBtn}`} href="/profile" aria-label="Profile">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M12 12c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm0 2c-3.33 0-10 1.67-10 5v2h20v-2c0-3.33-6.67-5-10-5z" />
                 </svg>

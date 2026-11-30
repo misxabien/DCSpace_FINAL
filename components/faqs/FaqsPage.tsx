@@ -9,7 +9,7 @@ import {
   applyTopbarAvatar,
   readCachedAccountImages,
 } from "@/lib/profile-images";
-import { resolveUserDisplayName } from "@/lib/user-api";
+import { readAuthSession, resolveUserDisplayName } from "@/lib/user-api";
 import styles from "@/components/faqs/Faqs.module.css";
 
 type FaqItem = {
@@ -126,7 +126,8 @@ export function FaqsPage() {
 
   useEffect(() => {
     const { photoUrl } = readCachedAccountImages();
-    applyTopbarAvatar(photoUrl);
+    // Same rule as the sidebar: saved copy first, then the signed-in profile.
+    applyTopbarAvatar(photoUrl || readAuthSession()?.user.photoUrl || "");
   }, [user?.name, displayName]);
 
   return (

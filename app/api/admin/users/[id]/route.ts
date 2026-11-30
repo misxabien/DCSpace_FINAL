@@ -8,6 +8,7 @@ import { getUserDb } from "@/lib/user-server/get-user-db";
 import { findUserByRfid } from "@/lib/user-server/record-attendance";
 import { sanitizeUser } from "@/lib/user-server/sanitize-user";
 import { buildUserAttendanceSummary } from "@/lib/user-server/attendance-summary";
+import { buildUserEventSummary } from "@/lib/admin/user-event-summary";
 import {
   requireAdminPermission,
   sanitizeAdminPermissions,
@@ -92,8 +93,11 @@ export async function GET(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "User not found." }, { status: 404 });
     }
     const user = { ...asSanitized(doc), ...accountControls(doc) };
-    const attendanceSummary = await buildUserAttendanceSummary(user.email);
-    return NextResponse.json({ user, attendanceSummary });
+    const [attendanceSummary, { eventSummary, recentActivity }] = await Promise.all([
+      buildUserAttendanceSummary(user.email),
+      buildUserEventSummary(user.email),
+    ]);
+    return NextResponse.json({ user, attendanceSummary, eventSummary, recentActivity });
   } catch (error) {
     const details = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json({ error: "Failed to load user.", details }, { status: 500 });
