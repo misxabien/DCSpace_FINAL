@@ -17,6 +17,8 @@ export type EventParticipantFilters = {
 
 export type EventParticipantRow = {
   email: string;
+  /** The person has a profile photo (served by /api/admin/users/photo). */
+  hasPhoto?: boolean;
   name: string;
   studentNumber: string;
   course: string;
@@ -304,10 +306,16 @@ export async function buildEventParticipantList(eventId: string) {
             organizationPart: 1,
             organization: 1,
             organizationRole: 1,
+            // Only whether there is a photo: the photos themselves are large and
+            // load one at a time from /api/admin/users/photo.
+            hasPhoto: { $gt: [{ $strLenCP: { $ifNull: ["$photoUrl", ""] } }, 0] },
           })
           .limit(500)
           .toArray()
       : [];
+  const photoEmails = new Set(
+    userDocs.filter((user) => user.hasPhoto === true).map((user) => normalizeEmail(String(user.email || ""))),
+  );
 
   const profileByEmail = new Map(
     userDocs.map((user) => [
@@ -420,5 +428,8 @@ export async function buildEventParticipantList(eventId: string) {
 
   participants.sort((a, b) => a.name.localeCompare(b.name));
   // The page shows which event this list belongs to.
-  return { participants, eventTitle: String(event.title || "") };
+  return {
+    participants: participants.map((row) => ({ ...row, hasPhoto: photoEmails.has(normalizeEmail(row.email)) })),
+    eventTitle: String(event.title || ""),
+  };
 }

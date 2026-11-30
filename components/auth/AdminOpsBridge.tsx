@@ -5022,6 +5022,7 @@ async function hydrateUserEventTables(pageId: string) {
 
 type ListpParticipant = {
   email: string;
+  hasPhoto?: boolean;
   name: string;
   studentNumber: string;
   course: string;
@@ -5226,6 +5227,7 @@ function selectListpParticipant(
   });
   setText("d-name", participant.name);
   paintInitialsAvatar(document.querySelector<HTMLElement>("#listp-detail .big-avatar"), participant.name, 30);
+  paintParticipantPhoto(document.querySelector<HTMLElement>("#listp-detail .big-avatar"), participant.email, participant.hasPhoto);
   setText("d-number", participant.studentNumber || "—");
   setText("d-email", participant.email);
   setText("d-course", courseLabel(participant.course) || "—");
@@ -5256,6 +5258,7 @@ function clearListpParticipantDetail() {
     "d-att-status",
     "d-cert",
   ].forEach((id) => setText(id, "—"));
+  paintParticipantPhoto(document.querySelector<HTMLElement>("#listp-detail .big-avatar"), "", false);
 }
 
 /** Same initials rule as the profile pages: first letters of the first two names. */
@@ -5265,6 +5268,31 @@ function nameInitials(name: string) {
 }
 
 /** The participant avatars are empty gradient circles in the design: put the initials in. */
+/**
+ * The person's profile photo on a participant avatar (row or detail panel),
+ * over the initials; nothing changes for people without a photo.
+ */
+function paintParticipantPhoto(el: HTMLElement | null, email: string, hasPhoto?: boolean) {
+  if (!el) return;
+  const url = hasPhoto && email ? `/api/admin/users/photo?email=${encodeURIComponent(email)}` : "";
+  if (url) {
+    if (el.dataset.dcPhoto !== url) {
+      el.dataset.dcPhoto = url;
+      el.style.setProperty("background-image", `url("${url}")`, "important");
+      el.style.setProperty("background-size", "cover", "important");
+      el.style.setProperty("background-position", "center", "important");
+    }
+    // Every refresh repaints the initials in white: keep them hidden under the photo.
+    el.style.setProperty("color", "transparent", "important");
+  } else if (el.dataset.dcPhoto) {
+    delete el.dataset.dcPhoto;
+    el.style.removeProperty("background-image");
+    el.style.removeProperty("background-size");
+    el.style.removeProperty("background-position");
+    el.style.removeProperty("color");
+  }
+}
+
 function paintInitialsAvatar(el: HTMLElement | null, name: string, fontPx: number) {
   if (!el) return;
   const initials = nameInitials(name);
@@ -5358,6 +5386,7 @@ function renderListp44Table(participants: ListpParticipant[], selectedEmail = ""
     const nameSpan = tr.querySelector(".name-cell span:last-child");
     if (nameSpan) nameSpan.textContent = row.name;
     paintInitialsAvatar(tr.querySelector<HTMLElement>(".listp-avatar"), row.name, 12);
+    paintParticipantPhoto(tr.querySelector<HTMLElement>(".listp-avatar"), row.email, row.hasPhoto);
     const cells = tr.querySelectorAll("td");
     if (cells[1]) cells[1].textContent = row.studentNumber || "—";
     if (cells[2]) cells[2].textContent = courseLabel(row.course) || "—";

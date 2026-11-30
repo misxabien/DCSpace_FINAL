@@ -70,6 +70,8 @@ export const EVENT_LIST_CARD_PROJECT = {
   attendanceRequired: 1,
   attendanceRequiredMinutes: 1,
   gracePeriod: 1,
+  // Course tags ("BSIT", …): the Select Course filters need them (a few short strings).
+  allowedCourses: 1,
   // Name-only flag — never include certificateTemplateBase64 in list cards.
   certificateTemplateName: 1,
   certificateTemplateMimeType: 1,

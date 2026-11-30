@@ -15,6 +15,7 @@ import {
   setStatCardsLoading,
   clearRemainingStatCardLoading,
   clearStatCardLoading,
+  setLegacyHidden,
 } from "@/lib/legacy-dom-patch";
 import { startSmartPoll } from "@/lib/client/smart-poll";
 import { attachTablePager } from "@/lib/client/table-pager";
@@ -943,6 +944,217 @@ function setFbStat(root: ParentNode, label: string, value: string | number) {
     const valueEl = card.querySelector(".fb-stat-body .value, .value");
     if (valueEl) valueEl.textContent = String(value);
   });
+}
+
+type AttDayEvent = {
+  id: string;
+  title: string;
+  status: string;
+  startsAt?: string;
+  endsAt?: string;
+  location?: string;
+  reservationRoomName?: string;
+  department?: string;
+  organizerName?: string;
+  organizerEmail?: string;
+  allowedCourses?: string[];
+};
+
+const ATT_EVENTS_CACHE_MS = 30_000;
+let attEventsCache: { at: number; events: AttDayEvent[] } | null = null;
+const attOrgByEmail = new Map<string, string>();
+const attTemplates = new WeakMap<Element, { group: HTMLElement; card: HTMLElement }>();
+let attRoot: Element | null = null;
+let attRequest = 0;
+let attListenersAdded = false;
+
+const ATT_STATUS: Record<string, { cls: string; label: string }> = {
+  approved: { cls: "upcoming", label: "Upcoming" },
+  live: { cls: "ongoing", label: "Ongoing" },
+  completed: { cls: "complete", label: "Completed" },
+};
+
+const campusClock = (ms: number) =>
+  new Date(ms).toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
+
+function campusToday() {
+  const t = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(t.getUTCDate()).padStart(2, "0")}`;
+}
+
+async function loadAttendanceEvents(): Promise<AttDayEvent[]> {
+  if (attEventsCache && Date.now() - attEventsCache.at < ATT_EVENTS_CACHE_MS) return attEventsCache.events;
+  const res = await fetch("/api/events?limit=500", { cache: "no-store", credentials: "include" });
+  if (!res.ok) return attEventsCache?.events || [];
+  const events = ((await res.json()) as { events?: AttDayEvent[] }).events || [];
+  attEventsCache = { at: Date.now(), events };
+  return events;
+}
+
+/** Each organizer's organization (events don't store it), fetched once per person. */
+async function loadOrganizerOrgs(emails: string[]) {
+  const missing = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))].filter(
+    (e) => !attOrgByEmail.has(e),
+  );
+  if (!missing.length) return;
+  try {
+    const res = await fetch(`/api/admin/users?limit=200&emails=${encodeURIComponent(missing.join(","))}`, {
+      cache: "no-store",
+      credentials: "include",
+    });
+    const payload = res.ok
+      ? ((await res.json()) as { users?: Array<{ email?: string; organizationPart?: string }> })
+      : null;
+    for (const email of missing) attOrgByEmail.set(email, "");
+    for (const user of payload?.users || []) {
+      attOrgByEmail.set(String(user.email || "").toLowerCase(), String(user.organizationPart || ""));
+    }
+  } catch {
+    /* show the department / organizer name instead */
+  }
+}
+
+/**
+ * Attendance main page: "Events on This Day" for the day picked in the strip
+ * (and month menu), grouped by start time, filtered by Select Organization /
+ * Select Course. It used to show the same fixed list whatever day was picked.
+ */
+async function renderAttendanceDay(root: Element) {
+  attRoot = root;
+  const title = root.querySelector(".att-events-title");
+  if (!title) return;
+
+  // Keep a pristine copy of the design's time group and card to clone from.
+  let templates = attTemplates.get(root);
+  if (!templates) {
+    const group = root.querySelector<HTMLElement>(".att-time-group");
+    const card = group?.querySelector<HTMLElement>("a.att-event-card");
+    if (!group || !card) return;
+    templates = { group: group.cloneNode(true) as HTMLElement, card: card.cloneNode(true) as HTMLElement };
+    // The page hides the design's samples before this runs; the copies must not
+    // inherit that (class, hidden attribute and inline display: none).
+    setLegacyHidden(templates.group, false);
+    setLegacyHidden(templates.card, false);
+    templates.group.querySelectorAll<HTMLElement>("[hidden], .dc-legacy-hidden").forEach((el) => setLegacyHidden(el, false));
+    attTemplates.set(root, templates);
+    // The design's sample groups never show.
+    root.querySelectorAll(".att-time-group:not([data-dc-day-group])").forEach((el) => el.remove());
+  }
+
+  const w = window as unknown as { __dcAttDate?: string; __dcAttOrg?: string; __dcAttCourse?: string };
+  const day = w.__dcAttDate || campusToday();
+  const org = w.__dcAttOrg || "";
+  const course = w.__dcAttCourse || "";
+  const request = ++attRequest;
+
+  const events = await loadAttendanceEvents();
+  const range = filterRange({ date: day });
+  const onDay = events.filter((event) => {
+    if (!ATT_STATUS[event.status] || !range) return false;
+    const start = campusTime(event.startsAt);
+    if (!Number.isFinite(start)) return false;
+    const endRaw = campusTime(event.endsAt);
+    const end = Number.isFinite(endRaw) && endRaw >= start ? endRaw : start;
+    return start < range.end && end >= range.start;
+  });
+  await loadOrganizerOrgs(onDay.map((event) => String(event.organizerEmail || "")));
+  if (request !== attRequest) return; // a newer pick already took over
+
+  const orgOf = (event: AttDayEvent) =>
+    attOrgByEmail.get(String(event.organizerEmail || "").toLowerCase()) || "";
+  const shown = onDay
+    .filter((event) => matchesOrganization(orgOf(event), org) && matchesAnyCourse(event.allowedCourses, course))
+    .sort((a, b) => campusTime(a.startsAt) - campusTime(b.startsAt));
+
+  // Background refreshes with nothing new keep the cards (and collapsed groups) as they are.
+  const key = JSON.stringify([
+    day,
+    org,
+    course,
+    onDay.length,
+    shown.map((e) => [e.id, e.title, e.status, e.startsAt, e.endsAt, e.location, e.reservationRoomName, orgOf(e)]),
+  ]);
+  if (root instanceof HTMLElement && root.dataset.dcAttKey === key && root.querySelector("[data-dc-day-group], [data-dc-day-empty]")) return;
+  if (root instanceof HTMLElement) root.dataset.dcAttKey = key;
+
+  root.querySelectorAll("[data-dc-day-group], [data-dc-day-empty]").forEach((el) => el.remove());
+  let anchor: Element = title;
+  const place = (el: Element) => {
+    anchor.insertAdjacentElement("afterend", el);
+    anchor = el;
+  };
+
+  if (!shown.length) {
+    const empty = document.createElement("p");
+    empty.dataset.dcDayEmpty = "1";
+    empty.style.cssText = "margin:12px 0 24px;color:#64748b;font-size:14px;";
+    empty.textContent =
+      onDay.length && (org || course) ? "No events on this day match these filters." : "No events on this day.";
+    place(empty);
+    return;
+  }
+
+  const groups = new Map<string, AttDayEvent[]>();
+  for (const event of shown) {
+    const label = campusClock(campusTime(event.startsAt));
+    groups.set(label, [...(groups.get(label) || []), event]);
+  }
+  for (const [time, list] of groups) {
+    const group = templates.group.cloneNode(true) as HTMLElement;
+    group.dataset.dcDayGroup = "1";
+    group.dataset.time = time;
+    group.classList.remove("is-collapsed");
+    const strong = group.querySelector(".att-time-head strong");
+    if (strong) strong.textContent = time;
+    group.querySelector(".att-collapse")?.setAttribute("aria-label", `Toggle ${time} events`);
+    const host = group.querySelector(".att-event-list");
+    if (!host) continue;
+    host.innerHTML = "";
+    list.forEach((event, index) => {
+      const card = templates!.card.cloneNode(true) as HTMLAnchorElement;
+      card.classList.toggle("alt", index % 2 === 1);
+      card.href = `/admin/deets43?id=${encodeURIComponent(event.id)}&status=${encodeURIComponent(event.status)}`;
+      const h3 = card.querySelector("h3");
+      if (h3) h3.textContent = event.title;
+      const pill = card.querySelector(".att-org-pill");
+      if (pill) pill.textContent = orgOf(event) || event.department || event.organizerName || "Organization";
+      const metas = card.querySelectorAll(".att-event-meta");
+      const start = campusTime(event.startsAt);
+      const end = campusTime(event.endsAt);
+      if (metas[0]) metas[0].textContent = Number.isFinite(end) && end > start ? `${campusClock(start)} – ${campusClock(end)}` : campusClock(start);
+      if (metas[1]) metas[1].textContent = event.reservationRoomName || event.location || "Venue TBA";
+      const status = card.querySelector(".att-status");
+      if (status) {
+        const s = ATT_STATUS[event.status];
+        status.className = `att-status ${s.cls}`;
+        status.innerHTML = '<span class="dot" aria-hidden="true"></span>';
+        status.append(s.label);
+      }
+      host.appendChild(card);
+    });
+    place(group);
+  }
+}
+
+function wireAttendanceDay(root: Element) {
+  // Collapse arrows on the groups drawn above (the page only wired its samples).
+  if (root instanceof HTMLElement && root.dataset.dcAttCollapse !== "1") {
+    root.dataset.dcAttCollapse = "1";
+    root.addEventListener("click", (event) => {
+      const btn = (event.target as Element | null)?.closest(".att-collapse");
+      const group = btn?.closest<HTMLElement>(".att-time-group[data-dc-day-group]");
+      if (!btn || !group) return;
+      const collapsed = group.classList.toggle("is-collapsed");
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    });
+  }
+  if (attListenersAdded) return;
+  attListenersAdded = true;
+  const rerender = () => {
+    if (attRoot?.isConnected) void renderAttendanceDay(attRoot);
+  };
+  window.addEventListener("dc-att-date-change", rerender);
+  window.addEventListener("dc-att-filter-change", rerender);
 }
 
 function hydrateAttendance(root: Element, data: DashboardPayload) {
@@ -2295,7 +2507,11 @@ export function AdminDataBridge() {
 
     if (pageId === "home12") hydrateHome(root, data);
     if (pageId === "user27") hydrateUsers(root, data);
-    if (pageId === "attendance42" || pageId === "deets43" || pageId === "eattend33" || pageId === "vattend34") {
+    if (pageId === "attendance42") {
+      // Events on the day picked in the strip, filtered by organization / course.
+      wireAttendanceDay(root);
+      void renderAttendanceDay(root);
+    } else if (pageId === "deets43" || pageId === "eattend33" || pageId === "vattend34") {
       hydrateAttendance(root, data);
     }
     if (
