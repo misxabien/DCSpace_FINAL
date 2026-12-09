@@ -1287,6 +1287,16 @@ a {
     align-items: center;
   }
 
+  /* Every other page's top bar (Notifications, Feedback, Profile, FAQs…)
+     also leaves room for the fixed menu button, so titles are not covered. */
+  .main .main__top {
+    margin: -8px -20px 0;
+    padding: 10px 12px 10px 56px;
+    min-height: 56px;
+    gap: 8px;
+    align-items: center;
+  }
+
   .detail-topbar {
     padding-left: 56px;
   }
