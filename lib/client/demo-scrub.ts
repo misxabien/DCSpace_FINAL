@@ -105,6 +105,13 @@ export function scrubSampleContent(root: ParentNode | null | undefined) {
     el.textContent = "";
   });
 
+  // Feedback page "System Feedback" (Super Admin): the design's sample cards
+  // ("Khrystelle Jan Esplana"…). Real cards are drawn as <article data-system-feedback-id>
+  // and replace the whole grid.
+  root.querySelectorAll<HTMLElement>(".fb-system-grid .fb-sys-card:not([data-system-feedback-id])").forEach((el) => {
+    el.style.setProperty("display", "none", "important");
+  });
+
   // Admin profile "Last Password Change" shipped the placeholder word "Date".
   root.querySelectorAll<HTMLElement>(".security-sub").forEach((el) => {
     if ((el.textContent || "").trim() === "Date") el.textContent = BLANK;

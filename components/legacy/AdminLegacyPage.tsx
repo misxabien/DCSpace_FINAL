@@ -9,8 +9,13 @@ import {
   FILTER_DROPDOWN_PAGES,
   bindAdminFilterDropdowns,
 } from "@/components/legacy/bindAdminFilterDropdowns";
-import { setStatCardsLoading } from "@/lib/legacy-dom-patch";
+import {
+  STAT_CARD_SELECTORS,
+  hideLegacyDemoContent,
+  setStatCardsLoading,
+} from "@/lib/legacy-dom-patch";
 import { scrubSampleContent } from "@/lib/client/demo-scrub";
+import { forgetAdminCard, paintRememberedAdminCard } from "@/lib/client/admin-user-card";
 
 const SIDEBAR_STORAGE_KEY = "dc_admin_sidebar_collapsed";
 const useIsomorphicLayoutEffect =
@@ -23,6 +28,14 @@ const STAT_LOADING_PAGES = new Set([
   "report51",
   "reportgen53",
 ]);
+
+/** Sign-in / sign-up pages: no admin session, no sample lists to hide. */
+const SIGNED_OUT_PAGES = new Set([
+  "login02", "register03", "school04", "verify06", "pass07",
+  "agreement08", "fp09", "fpv10", "fpp11", "acc1", "acc05",
+]);
+/** These pages keep their sample list until live data replaces it. */
+const KEEP_SAMPLE_LIST_PAGES = new Set(["listp44", "notif1"]);
 
 /** Keep SSR/client markup identical (Windows JSON often has CRLF). */
 function normalizeLegacyMarkup(value: string) {
@@ -64,10 +77,36 @@ export function AdminLegacyPage({ data }: { data: LegacyPageData }) {
     roots.forEach((root) => {
       try {
         scrubSampleContent(root);
+        if (SIGNED_OUT_PAGES.has(data.id)) return;
+        // Sample table rows / cards: hidden before the first paint (the data
+        // bridges used to hide them a moment later, so they flashed).
+        if (!KEEP_SAMPLE_LIST_PAGES.has(data.id)) hideLegacyDemoContent(root);
+        // Sample stat numbers ("50", "Event Summary Report"…): blank until the real
+        // values arrive; the loading spinner shows meanwhile.
+        if (STAT_LOADING_PAGES.has(data.id)) {
+          root.querySelectorAll<HTMLElement>(STAT_CARD_SELECTORS).forEach((card) => {
+            card.querySelectorAll<HTMLElement>(".stat-value, .value, .name").forEach((el) => {
+              el.textContent = "—";
+            });
+          });
+        }
+        // Report List: the design's sample report cards stay out of sight until the
+        // real list is drawn (the data bridge removes this flag).
+        if (data.id === "reportlist52" && root.querySelector(".rl-group")) {
+          root.setAttribute("data-dc-awaiting", "reports");
+          if (!root.querySelector(".dc-reports-loading")) {
+            const note = document.createElement("p");
+            note.className = "dc-reports-loading";
+            note.textContent = "Loading reports…";
+            root.querySelector(".rl-group")?.before(note);
+          }
+        }
       } catch {
         /* never block the page */
       }
     });
+    if (SIGNED_OUT_PAGES.has(data.id)) forgetAdminCard();
+    else paintRememberedAdminCard();
   }, [htmlReady, data.id, pageHtml]);
 
   useEffect(() => {
@@ -81,10 +120,6 @@ export function AdminLegacyPage({ data }: { data: LegacyPageData }) {
   useEffect(() => {
     if (!htmlReady) return;
     // Sign-in / sign-up pages have no admin session and no sidebar to filter.
-    const SIGNED_OUT_PAGES = new Set([
-      "login02", "register03", "school04", "verify06", "pass07",
-      "agreement08", "fp09", "fpv10", "fpp11", "acc1", "acc05",
-    ]);
     if (SIGNED_OUT_PAGES.has(data.id)) return;
     let cancelled = false;
     const NAV_PERMISSION: Record<string, string> = {
@@ -2617,6 +2652,16 @@ body.is-super-admin .sa-actions-card .action-row.sa-only-row {
 }
 [data-admin-legacy] .user-stat .delta.up { color: #11cc19 !important; }
 [data-admin-legacy] .user-stat .delta.down { color: #d91616 !important; }
+
+/* Report List — sample cards hidden until the real list is drawn */
+[data-admin-legacy][data-dc-awaiting="reports"] .rl-group {
+  display: none !important;
+}
+[data-admin-legacy] .dc-reports-loading {
+  margin: 18px 0 !important;
+  color: #64748b !important;
+  font-size: 14px !important;
+}
 
 /* Stat card loading — spinner only while dashboard data loads */
 @keyframes dc-stat-spin {

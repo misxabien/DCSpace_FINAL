@@ -11,59 +11,7 @@ import { AdminOpsBridge } from "@/components/auth/AdminOpsBridge";
 import { AdminAiBridge } from "@/components/auth/AdminAiBridge";
 import { AdminEventPhotosBridge } from "@/components/auth/AdminEventPhotosBridge";
 import { useAuth } from "@/components/auth/AuthProvider";
-import type { SessionUser } from "@/lib/auth/types";
-
-function applySidebarUserCard(
-  user: Pick<SessionUser, "name" | "email">,
-  photoUrl?: string,
-) {
-  // Top bar "Welcome, <name>" (Figma shipped "First Name Last Name").
-  if (user.name) {
-    document.querySelectorAll<HTMLElement>(".topbar .welcome p:nth-of-type(2)").forEach((el) => {
-      if (el.textContent !== user.name) el.textContent = user.name;
-    });
-  }
-
-  const cards = document.querySelectorAll<HTMLElement>(
-    ".user-card, #user-menu-toggle, button.user-card",
-  );
-  let found = false;
-
-  cards.forEach((card) => {
-    found = true;
-    const strong = card.querySelector(".user-meta strong");
-    const span = card.querySelector(".user-meta span");
-    if (strong && user.name) strong.textContent = user.name;
-    if (span && user.email) span.textContent = user.email;
-
-    const avatar = card.querySelector<HTMLElement>(".user-avatar");
-    if (!avatar) return;
-    if (photoUrl) {
-      avatar.style.backgroundImage = `url("${photoUrl}")`;
-      avatar.style.backgroundSize = "cover";
-      avatar.style.backgroundPosition = "center";
-      avatar.style.backgroundRepeat = "no-repeat";
-      avatar.classList.add("has-photo");
-      if (avatar.textContent) avatar.textContent = "";
-    } else {
-      avatar.style.backgroundImage = "";
-      avatar.classList.remove("has-photo");
-      // No photo: show the admin's initials instead of an empty blue dot.
-      const parts = String(user.name || user.email || "").trim().split(/\s+/).filter(Boolean);
-      const initials = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase();
-      if (avatar.textContent !== initials) avatar.textContent = initials;
-      avatar.style.display = "flex";
-      avatar.style.alignItems = "center";
-      avatar.style.justifyContent = "center";
-      avatar.style.color = "#fff";
-      avatar.style.fontWeight = "700";
-      avatar.style.fontSize = "14px";
-      avatar.style.lineHeight = "1";
-    }
-  });
-
-  return found;
-}
+import { applySidebarUserCard, rememberAdminCard } from "@/lib/client/admin-user-card";
 
 function AdminBridges() {
   return (
@@ -120,6 +68,8 @@ export function AdminAuthClient() {
         { name: displayName, email: displayEmail },
         photoUrl || undefined,
       );
+      // Painted before the next page appears, so the placeholder never flashes.
+      rememberAdminCard({ name: displayName, email: displayEmail, photoUrl: photoUrl || undefined });
     };
 
     apply();

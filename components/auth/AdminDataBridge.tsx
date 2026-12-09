@@ -2409,6 +2409,83 @@ export function AdminDataBridge() {
       }
     }
 
+    // Reports, Feedback and Attendance pages load their own data and use nothing
+    // from /api/admin/dashboard (often the slowest request in the app). They used to
+    // wait for it first, so the design's sample report/stats stayed on screen for
+    // seconds, and a failed dashboard request meant the real data never loaded.
+    const finishStats = () => {
+      if (STAT_LOADING_PAGES.has(pageId)) {
+        initialStatsLoadDone = true;
+        clearRemainingStatCardLoading(root);
+      }
+    };
+    if (pageId === "report51" || pageId === "reportgen53") {
+      try {
+        const reportsRes = await fetch("/api/admin/reports", {
+          cache: "no-store",
+          credentials: "include",
+        });
+        if (!cancelled && reportsRes.ok) hydrateReportsAdmin(root, await reportsRes.json());
+      } finally {
+        finishStats();
+      }
+      return;
+    }
+    if (pageId === "reportlist52") {
+      const params = new URLSearchParams(window.location.search);
+      const category = params.get("type") || "event";
+      let loaded = false;
+      try {
+        const reportsRes = await fetch(
+          `/api/admin/reports?category=${encodeURIComponent(category)}`,
+          {
+            cache: "no-store",
+            credentials: "include",
+          },
+        );
+        if (!cancelled && reportsRes.ok) {
+          hydrateReportCategoryList(root, await reportsRes.json());
+          loaded = true;
+        }
+      } catch {
+        /* handled below */
+      }
+      if (cancelled) return;
+      const note = root.querySelector(".dc-reports-loading");
+      if (loaded) {
+        note?.remove();
+        root.removeAttribute("data-dc-awaiting");
+      } else if (note && root.getAttribute("data-dc-awaiting")) {
+        // Keep the sample cards hidden; say what happened instead.
+        note.textContent = "Couldn't load reports. Refresh the page to try again.";
+      }
+      return;
+    }
+    if (pageId === "attendance42") {
+      // Events on the day picked in the strip, filtered by organization / course.
+      wireAttendanceDay(root);
+      void renderAttendanceDay(root);
+      return;
+    }
+    if (
+      pageId === "feedback47" ||
+      pageId === "feeddeets49" ||
+      pageId === "responses50" ||
+      pageId === "scollection48" ||
+      pageId === "fcollection48"
+    ) {
+      // Only the Feedback page has the filter bar; the other feedback pages show everything.
+      const reloadFeedback = async () => {
+        const feedbackAnalytics = await fetchFeedbackAnalytics(
+          pageId === "feedback47" ? getAdminFilters("fb47") : undefined,
+        );
+        if (feedbackAnalytics && !cancelled) hydrateFeedbackAdmin(root, feedbackAnalytics, pageId);
+      };
+      if (pageId === "feedback47") onAdminFilterChange("fb47", () => void reloadFeedback());
+      await reloadFeedback();
+      return;
+    }
+
     // Dashboard is optional for event list / cert pages once content already painted.
     let data: DashboardPayload | null = null;
     // Event list / cert pages already painted — skip heavy dashboard unless needed.
@@ -2507,57 +2584,11 @@ export function AdminDataBridge() {
 
     if (pageId === "home12") hydrateHome(root, data);
     if (pageId === "user27") hydrateUsers(root, data);
-    if (pageId === "attendance42") {
-      // Events on the day picked in the strip, filtered by organization / course.
-      wireAttendanceDay(root);
-      void renderAttendanceDay(root);
-    } else if (pageId === "deets43" || pageId === "eattend33" || pageId === "vattend34") {
+    if (pageId === "deets43" || pageId === "eattend33" || pageId === "vattend34") {
       hydrateAttendance(root, data);
-    }
-    if (
-      pageId === "feedback47" ||
-      pageId === "feeddeets49" ||
-      pageId === "responses50" ||
-      pageId === "scollection48" ||
-      pageId === "fcollection48"
-    ) {
-      // Only the Feedback page has the filter bar; the other feedback pages show everything.
-      const reloadFeedback = async () => {
-        const feedbackAnalytics = await fetchFeedbackAnalytics(
-          pageId === "feedback47" ? getAdminFilters("fb47") : undefined,
-        );
-        if (feedbackAnalytics) hydrateFeedbackAdmin(root, feedbackAnalytics, pageId);
-      };
-      if (pageId === "feedback47") onAdminFilterChange("fb47", () => void reloadFeedback());
-      await reloadFeedback();
     }
     if (CERT_PAGES.has(pageId) && !certsHydrated && data) {
       await hydrateCertificatesAdmin(root, data);
-    }
-    if (pageId === "report51" || pageId === "reportgen53") {
-      const reportsRes = await fetch("/api/admin/reports", {
-        cache: "no-store",
-        credentials: "include",
-      });
-      if (reportsRes.ok) {
-        const reportsData = await reportsRes.json();
-        hydrateReportsAdmin(root, reportsData);
-      }
-    }
-    if (pageId === "reportlist52") {
-      const params = new URLSearchParams(window.location.search);
-      const category = params.get("type") || "event";
-      const reportsRes = await fetch(
-        `/api/admin/reports?category=${encodeURIComponent(category)}`,
-        {
-          cache: "no-store",
-          credentials: "include",
-        },
-      );
-      if (reportsRes.ok) {
-        const reportsData = await reportsRes.json();
-        hydrateReportCategoryList(root, reportsData);
-      }
     }
     if (STAT_LOADING_PAGES.has(pageId)) {
       initialStatsLoadDone = true;

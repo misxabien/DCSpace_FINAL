@@ -76,8 +76,10 @@ export function SoftNavEnhancer() {
       }
 
       const rawTarget = event.target as HTMLElement | null;
-      // Sidebar uses Next.js Link — native client nav is more reliable here.
-      if (rawTarget?.closest(".sidebar")) {
+      // The student sidebar uses Next.js Link — native client nav is more reliable
+      // there. The admin sidebar is plain HTML links, which reloaded the whole app on
+      // every click, so those go through the soft navigation below.
+      if (rawTarget?.closest(".sidebar") && !rawTarget.closest("[data-admin-legacy]")) {
         return;
       }
       // Never hijack filter / dropdown controls
