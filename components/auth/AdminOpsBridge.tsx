@@ -1619,6 +1619,8 @@ function rfidPopupTitle(code?: string) {
     case "unknown_rfid":
     case "ambiguous_rfid":
       return "Invalid RFID";
+    case "course_not_allowed":
+      return "Not open to this course";
     default:
       return "Suspicious scan";
   }
@@ -2297,6 +2299,7 @@ function wireRfidScanner(eventId: string) {
           code === "rapid_consecutive" ||
           code === "unknown_rfid" ||
           code === "ambiguous_rfid" ||
+          code === "course_not_allowed" ||
           /suspicious|duplicate entry|multiple taps|not registered|concurrent|within a minute|already tapped in/i.test(
             message,
           )

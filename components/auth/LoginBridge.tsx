@@ -116,6 +116,13 @@ export function LoginBridge() {
         } else if (result.user?.isOrganizer) {
           destination = "/organized";
         }
+        // Sent here from a page that needs sign-in (e.g. a shared event link): go back to it.
+        // Only this site's own app pages — never another site or the admin console.
+        const next = new URLSearchParams(window.location.search).get("next") || "";
+        const isAdminUser = Boolean(result.user?.isAdmin || isAdminRole(result.user?.role));
+        if (!isAdminUser && /^\/(?!\/|\\)/.test(next) && !/^\/(admin|login|api)\b/.test(next)) {
+          destination = next;
+        }
         window.location.assign(destination);
       } catch (error) {
         errorEl.textContent =

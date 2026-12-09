@@ -24,6 +24,39 @@ const ADMIN_PUBLIC = new Set([
   "/admin/pass07",
 ]);
 
+/** Student/organizer app pages; they show nothing useful without an account. */
+const USER_APP_PREFIXES = [
+  "/home",
+  "/events",
+  "/attendance",
+  "/certificates",
+  "/saved",
+  "/feedback",
+  "/profile",
+  "/notifications",
+  "/faqs",
+];
+
+function isUserAppPath(pathname: string) {
+  return USER_APP_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+/**
+ * Signed-out visitors (or an expired session) opening an app page go to the
+ * login form, which brings them back to that page — so shared event links
+ * still land on the event after signing in.
+ */
+function enforceSignedIn(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (!isUserAppPath(pathname)) return null;
+  if (decodeSession(request.cookies.get(SESSION_COOKIE)?.value)) return null;
+  const url = request.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = "";
+  url.searchParams.set("next", `${pathname}${search}`);
+  return NextResponse.redirect(url);
+}
+
 function enforceOrganized(request: NextRequest) {
   const user = decodeSession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!user?.isOrganizer) {
@@ -141,7 +174,7 @@ export function proxy(request: NextRequest) {
     if (pathname.startsWith("/organized")) {
       return enforceOrganized(request);
     }
-    return signedInEntry(request) || NextResponse.next();
+    return signedInEntry(request) || enforceSignedIn(request) || NextResponse.next();
   }
 
   // Dual-path mode (hosts unset or unmatched — e.g. local / preview URL).
@@ -154,7 +187,7 @@ export function proxy(request: NextRequest) {
     return enforceAdmin(request);
   }
 
-  return NextResponse.next();
+  return enforceSignedIn(request) || NextResponse.next();
 }
 
 export const config = {
@@ -163,6 +196,6 @@ export const config = {
      * Run on app routes so hostname portal routing can redirect `/` and
      * cross-portal paths. Skip Next internals and common static assets.
      */
-    "/((?!_next/static|_next/image|.*\\.(?:ico|png|jpg|jpeg|gif|svg|webp|css|js|map|txt|woff2?)$).*)",
+    "/((?!_next/static|_next/image|.*\\.(?:ico|png|jpg|jpeg|gif|svg|webp|css|js|map|txt|woff2?|webmanifest)$).*)",
   ],
 };

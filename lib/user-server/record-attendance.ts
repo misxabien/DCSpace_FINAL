@@ -325,6 +325,21 @@ export async function ensureRegisteredForRfidScan(
     return existing;
   }
 
+  // Walk-in: "Who can attend this Event" applies at the door too (invited students still get in).
+  {
+    const { findEventById } = await import("@/lib/events/find-event");
+    const { courseEligibility, hasEventInvitation } = await import("@/lib/events/course-eligibility");
+    const { event } = await findEventById(input.eventId);
+    const eligibility = courseEligibility(event?.allowedCourses, input.course);
+    if (!eligibility.ok && !(await hasEventInvitation(userDb, input.eventId, normalized))) {
+      throw new AttendanceError(
+        `${input.userName || normalized} (${eligibility.courseLabel}) is not registered and this event is only open to ${eligibility.openTo}. To let them in, invite them or add their course to "Who can attend this Event".`,
+        403,
+        "course_not_allowed",
+      );
+    }
+  }
+
   const now = new Date().toISOString();
   const doc = {
     eventId: input.eventId,
@@ -616,14 +631,20 @@ export async function recordRfidScan(input: {
     matchedProfile.rfidNumber = rfid;
   }
 
-  await ensureRegisteredForRfidScan(userDb, {
-    eventId: input.eventId,
-    email,
-    userName,
-    userId: String(student._id || ""),
-    studentNumber: String(student.studentNumber || ""),
-    course: String(student.course || ""),
-  });
+  try {
+    await ensureRegisteredForRfidScan(userDb, {
+      eventId: input.eventId,
+      email,
+      userName,
+      userId: String(student._id || ""),
+      studentNumber: String(student.studentNumber || ""),
+      course: String(student.course || ""),
+    });
+  } catch (error) {
+    // Let the desk show whose card it was (e.g. a walk-in whose course isn't invited).
+    if (error instanceof AttendanceError && !error.user) error.user = matchedProfile;
+    throw error;
+  }
 
   const lastRecord = await attendanceCollection(userDb)
     .find({ eventId: input.eventId, email })

@@ -3,6 +3,8 @@ import { ObjectId } from "mongodb";
 import { eventsCollection } from "@/lib/events/types";
 import { findEventById } from "@/lib/events/find-event";
 import { isPublicEventStatus } from "@/lib/events/public-status";
+import { courseEligibility, hasEventInvitation } from "@/lib/events/course-eligibility";
+import { isAdminRole } from "@/lib/auth/types";
 import { getUserDb } from "@/lib/db/get-db";
 import { logUserActivity } from "@/lib/user-server/activity";
 import {
@@ -154,6 +156,21 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const user = await userDb.collection("users").findOne({ email: actor.email });
+
+    // "Who can attend this Event" — the organizer and invited students always get in.
+    if (!isOrganizer && !isAdminRole(String(user?.role || ""))) {
+      const eligibility = courseEligibility(event.allowedCourses, user?.course);
+      if (!eligibility.ok && !(await hasEventInvitation(userDb, eventId, actor.email))) {
+        return NextResponse.json(
+          {
+            error: `This event is only open to ${eligibility.openTo} students. Your course is ${eligibility.courseLabel}. If you should be included, ask the organizer to invite you.`,
+            code: "course_not_allowed",
+          },
+          { status: 403 },
+        );
+      }
+    }
+
     const files = Array.isArray(body.files)
       ? (body.files as Array<Record<string, unknown>>)
           .slice(0, 5)
