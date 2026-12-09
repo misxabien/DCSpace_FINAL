@@ -6,6 +6,7 @@ import {
   notificationsCollection,
 } from "@/lib/user-server/portal";
 import { requireSessionActor } from "@/lib/user-server/session-auth";
+import { ensureSurveyReminders } from "@/lib/user-server/survey-reminders";
 import { CASE_INSENSITIVE } from "@/lib/db/indexes";
 
 function isReminder(doc: { type?: string; title?: string }) {
@@ -36,6 +37,11 @@ export async function GET(request: Request) {
     if (!light) {
       await ensureStudentNotifications(email);
     }
+    // Survey reminders run on badge polls too (throttled per student) so the
+    // bell count picks them up without opening the notifications page.
+    await ensureSurveyReminders(email, { throttle: true }).catch((error) => {
+      console.error("[notifications] survey reminders failed:", error);
+    });
 
     // Exact match + case-insensitive collation → uses the email index.
     const docs = await notificationsCollection(db)

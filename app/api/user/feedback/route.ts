@@ -5,6 +5,7 @@ import { getUserDb } from "@/lib/user-server/get-user-db";
 import { requireSessionActor } from "@/lib/user-server/session-auth";
 import { registrationsCollection } from "@/lib/user-server/portal";
 import { findEventById } from "@/lib/events/find-event";
+import { clearSurveyNotices } from "@/lib/user-server/survey-reminders";
 
 export async function GET(request: Request) {
   const admin = await requireAdminAuth(request);
@@ -177,6 +178,9 @@ export async function POST(request: Request) {
   try {
     const db = await getUserDb();
     const result = await feedbackCollection(db).insertOne(doc);
+    if (phase === "post-event" && doc.eventId) {
+      await clearSurveyNotices(actor.email, String(doc.eventId)).catch(() => undefined);
+    }
     await logUserActivity({
       type: "feedback_submitted",
       actorEmail: actor.email,
