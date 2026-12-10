@@ -12,6 +12,8 @@ import {
 import {
   STAT_CARD_SELECTORS,
   hideLegacyDemoContent,
+  holdPageUntilLoaded,
+  revealLoadedPage,
   setStatCardsLoading,
 } from "@/lib/legacy-dom-patch";
 import { scrubSampleContent } from "@/lib/client/demo-scrub";
@@ -36,6 +38,8 @@ const SIGNED_OUT_PAGES = new Set([
 ]);
 /** These pages keep their sample list until live data replaces it. */
 const KEEP_SAMPLE_LIST_PAGES = new Set(["listp44", "notif1"]);
+/** Detail pages that are all sample data until their record loads: hold them. */
+const HOLD_UNTIL_LOADED_PAGES = new Set(["feeddeets49", "responses50", "fbdeets01"]);
 
 /** Keep SSR/client markup identical (Windows JSON often has CRLF). */
 function normalizeLegacyMarkup(value: string) {
@@ -90,6 +94,9 @@ export function AdminLegacyPage({ data }: { data: LegacyPageData }) {
             });
           });
         }
+        // Feedback detail pages: content held behind "Loading…" until the data
+        // bridge has filled it (it calls revealLoadedPage).
+        if (HOLD_UNTIL_LOADED_PAGES.has(data.id)) holdPageUntilLoaded(root);
         // Report List: the design's sample report cards stay out of sight until the
         // real list is drawn (the data bridge removes this flag).
         if (data.id === "reportlist52" && root.querySelector(".rl-group")) {
@@ -107,6 +114,17 @@ export function AdminLegacyPage({ data }: { data: LegacyPageData }) {
     });
     if (SIGNED_OUT_PAGES.has(data.id)) forgetAdminCard();
     else paintRememberedAdminCard();
+  }, [htmlReady, data.id, pageHtml]);
+
+  // Never leave a held page hidden: if its data never arrives, show it anyway.
+  useEffect(() => {
+    if (!htmlReady || !HOLD_UNTIL_LOADED_PAGES.has(data.id)) return;
+    const timer = window.setTimeout(() => {
+      document
+        .querySelectorAll(`.admin-legacy-root[data-admin-page="${data.id}"]`)
+        .forEach((root) => revealLoadedPage(root));
+    }, 10000);
+    return () => window.clearTimeout(timer);
   }, [htmlReady, data.id, pageHtml]);
 
   useEffect(() => {
@@ -2652,6 +2670,41 @@ body.is-super-admin .sa-actions-card .action-row.sa-only-row {
 }
 [data-admin-legacy] .user-stat .delta.up { color: #11cc19 !important; }
 [data-admin-legacy] .user-stat .delta.down { color: #d91616 !important; }
+
+/* Feedback detail pages — content held until the record is filled in */
+[data-admin-legacy]:is([data-dc-awaiting="page"], [data-dc-awaiting="no-record"]) .main,
+[data-admin-legacy]:is([data-dc-awaiting="page"], [data-dc-awaiting="no-record"]) .regview-page {
+  position: relative !important;
+}
+[data-admin-legacy]:is([data-dc-awaiting="page"], [data-dc-awaiting="no-record"]) .main > :not(.topbar):not(header):not(.dc-page-loading),
+[data-admin-legacy]:is([data-dc-awaiting="page"], [data-dc-awaiting="no-record"]) .regview-page > :not(.ereg-topbar):not(.dc-page-loading) {
+  visibility: hidden !important;
+}
+[data-admin-legacy] .dc-page-loading {
+  position: absolute !important;
+  top: 160px !important;
+  left: 0 !important;
+  right: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 10px !important;
+  color: #64748b !important;
+  font-size: 14px !important;
+  z-index: 3 !important;
+}
+[data-admin-legacy] .dc-page-loading__spin {
+  width: 16px !important;
+  height: 16px !important;
+  border: 2px solid rgba(68, 138, 255, 0.18) !important;
+  border-top-color: #448aff !important;
+  border-radius: 50% !important;
+  animation: dc-stat-spin 0.75s linear infinite !important;
+}
+/* Feedback status card template is never shown (page CSS sets display: grid !important) */
+[data-admin-legacy][data-admin-page] .fb-status-grid a.fb-card[data-fb-card-template] {
+  display: none !important;
+}
 
 /* Report List — sample cards hidden until the real list is drawn */
 [data-admin-legacy][data-dc-awaiting="reports"] .rl-group {

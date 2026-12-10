@@ -32,6 +32,26 @@ export function formatMinutesLabel(minutes: number): string {
   return `${mins}m`;
 }
 
+/** Campus (Asia/Manila, UTC+8) calendar day number, for "today" / "N days ago". */
+function campusDayNumber(time: number) {
+  return Math.floor((time + 8 * 60 * 60 * 1000) / (24 * 60 * 60 * 1000));
+}
+
+/**
+ * Which section of the student's Certificates page a certificate belongs in,
+ * worked out when the page loads (a saved value would stay "today" forever):
+ * "cert-today" = issued today, "cert-weekend" = the 6 days before (shown as
+ * "Last 7 Days"), "cert-month" = anything older (shown as "Earlier").
+ */
+export function certificateSection(issuedAt: string, now = Date.now()): string {
+  const time = new Date(issuedAt).getTime();
+  if (!Number.isFinite(time)) return "cert-month";
+  const daysAgo = campusDayNumber(now) - campusDayNumber(time);
+  if (daysAgo <= 0) return "cert-today";
+  if (daysAgo < 7) return "cert-weekend";
+  return "cert-month";
+}
+
 export function inferCertificateCategory(dateIso: string): string {
   const date = new Date(dateIso);
   if (Number.isNaN(date.getTime())) return "cert-month";

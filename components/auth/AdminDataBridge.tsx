@@ -1247,7 +1247,12 @@ function feedbackEventsFingerprint(
 
 function ensureFeedbackCardTemplate(grid: Element): HTMLAnchorElement | null {
   let template = grid.querySelector<HTMLAnchorElement>("a.fb-card[data-fb-card-template]");
-  if (template) return template;
+  if (template) {
+    // The page CSS sets `display: grid !important` on these cards, which beat the
+    // template's plain inline `display: none`, so the sample card stayed visible.
+    template.style.setProperty("display", "none", "important");
+    return template;
+  }
 
   const seed = grid.querySelector<HTMLAnchorElement>("a.fb-card");
   if (!seed) return null;
@@ -1255,7 +1260,7 @@ function ensureFeedbackCardTemplate(grid: Element): HTMLAnchorElement | null {
   template = seed.cloneNode(true) as HTMLAnchorElement;
   template.setAttribute("data-fb-card-template", "1");
   template.hidden = true;
-  template.style.display = "none";
+  template.style.setProperty("display", "none", "important");
   template.setAttribute("aria-hidden", "true");
   template.tabIndex = -1;
   grid.appendChild(template);
@@ -1391,8 +1396,9 @@ function hydrateFeedbackEventCards(
       (pageId === "fcollection48" ? "/admin/feeddeets49" : "/admin/fcollection48");
 
     if (!events.length) {
+      // Only cards drawn from real events (the design's sample cards also have an href).
       const liveCards = grid.querySelectorAll<HTMLAnchorElement>(
-        "a.fb-card:not([data-fb-card-template])[href]",
+        "a.fb-card[data-event-id]:not([data-fb-card-template])",
       );
       if (liveCards.length > 0) {
         liveCards.forEach((card) => {

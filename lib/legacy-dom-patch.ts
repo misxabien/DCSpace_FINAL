@@ -244,6 +244,40 @@ export function hideLegacyDemoContent(root: ParentNode) {
   });
 }
 
+/**
+ * Detail pages whose whole content is design sample data until their record loads
+ * (Feedback Event Detail, Participant Response, Feedback Details): the content is
+ * held back behind a "Loading…" line instead of showing the samples first.
+ */
+export const AWAITING_ATTR = "data-dc-awaiting";
+
+export function holdPageUntilLoaded(root: Element) {
+  if (root.getAttribute(AWAITING_ATTR)) return;
+  const topbar = root.querySelector(".main > .topbar, .main > header, .regview-page > .ereg-topbar");
+  if (!topbar) return;
+  root.setAttribute(AWAITING_ATTR, "page");
+  const note = document.createElement("div");
+  note.className = "dc-page-loading";
+  note.setAttribute("role", "status");
+  note.innerHTML = '<span class="dc-page-loading__spin" aria-hidden="true"></span>Loading…';
+  topbar.after(note);
+}
+
+/** Opened without a record (e.g. no event in the link): say so instead of showing samples. */
+export function showPageHasNoRecord(root: Element | null | undefined, message: string) {
+  if (!root || root.getAttribute(AWAITING_ATTR) !== "page") return;
+  root.setAttribute(AWAITING_ATTR, "no-record");
+  root.querySelectorAll(".dc-page-loading").forEach((note) => {
+    note.textContent = message;
+  });
+}
+
+export function revealLoadedPage(root: Element | null | undefined) {
+  if (!root || root.getAttribute(AWAITING_ATTR) !== "page") return;
+  root.removeAttribute(AWAITING_ATTR);
+  root.querySelectorAll(".dc-page-loading").forEach((note) => note.remove());
+}
+
 /** Marks an element as showing live (database) data so demo-hiding skips it. */
 export const LIVE_ATTR = "data-dc-live";
 export function markLive(el: Element | null | undefined) {

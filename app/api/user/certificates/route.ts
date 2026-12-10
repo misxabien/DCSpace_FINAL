@@ -5,6 +5,7 @@ import {
   certificatesCollection,
 } from "@/lib/user-server/activity";
 import { getAdminDb, getUserDb } from "@/lib/db/get-db";
+import { certificateSection } from "@/lib/certificates/duration";
 import { requireSessionActor } from "@/lib/user-server/session-auth";
 import { requireAdminAuth } from "@/lib/admin-server/require-admin-auth";
 import { requireAdminPermission } from "@/lib/admin-server/admin-permissions";
@@ -90,7 +91,8 @@ export async function GET(request: Request) {
         school: String(doc.school || ""),
         dateIssued: String(doc.dateIssued || doc.createdAt || ""),
         status: String(doc.status || "generated"),
-        category: String(doc.category || "cert-month"),
+        // Section on the student's page, from when it was issued (not a saved value).
+        category: certificateSection(String(doc.createdAt || doc.dateIssued || "")),
         distributedAt: String(doc.distributedAt || ""),
         qualificationSource: String(doc.qualificationSource || ""),
         downloadUrl: certificateDownloadUrl(String(doc._id)),

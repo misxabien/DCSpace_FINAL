@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   hideLegacyDemoContent,
+  revealLoadedPage,
+  showPageHasNoRecord,
   patchChildren,
   patchTableRows,
   ensureEventsFooterAtBottom,
@@ -5726,6 +5728,14 @@ export function AdminOpsBridge() {
         syncProfileInitials();
       } catch {
         /* keep static markup */
+      } finally {
+        // Feedback detail pages were held behind "Loading…" until this first fill.
+        if (pageId === "fbdeets01") revealLoadedPage(root);
+        if (pageId === "feeddeets49" || pageId === "responses50") {
+          const query = new URLSearchParams(window.location.search);
+          if (query.get("eventId") || query.get("id")) revealLoadedPage(root);
+          else showPageHasNoRecord(root, "No event selected. Open this page from Feedback.");
+        }
       }
     };
 

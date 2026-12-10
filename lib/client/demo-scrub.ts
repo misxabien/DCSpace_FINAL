@@ -112,6 +112,27 @@ export function scrubSampleContent(root: ParentNode | null | undefined) {
     el.style.setProperty("display", "none", "important");
   });
 
+  // Feedback / Collection Status cards: the design's sample cards ("68/120",
+  // "Feedback Closed"…) stay hidden. Real cards are cloned from a template and
+  // clear this inline style; they carry data-event-id.
+  root.querySelectorAll<HTMLElement>(".fb-status-grid a.fb-card:not([data-event-id])").forEach((el) => {
+    el.style.setProperty("display", "none", "important");
+  });
+
+  // Feedback overview numbers ("145", "20"): the real values are written by label.
+  root.querySelectorAll<HTMLElement>(".fb-stats .fb-stat .value").forEach((el) => {
+    el.textContent = BLANK;
+  });
+  // Category Ratings sample rows ("ORGANIZATION / DOMINIXODE"): the data bridge
+  // shows a row again for each real category (it clears this inline style).
+  root.querySelectorAll<HTMLElement>(".fb-ratings .fb-rate-row").forEach((el) => {
+    el.style.setProperty("display", "none", "important");
+  });
+
+  // Collection Status sample filter chips (BSIT / DOMINIXODE / TODAY): not real
+  // filters, clicking one only removed it.
+  root.querySelectorAll(".fc-chips .fc-chip").forEach((chip) => chip.remove());
+
   // Admin profile "Last Password Change" shipped the placeholder word "Date".
   root.querySelectorAll<HTMLElement>(".security-sub").forEach((el) => {
     if ((el.textContent || "").trim() === "Date") el.textContent = BLANK;
