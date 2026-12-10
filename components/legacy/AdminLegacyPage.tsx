@@ -503,6 +503,20 @@ export function AdminLegacyPage({ data }: { data: LegacyPageData }) {
   gap: 12px !important;
 }
 
+/* Phones: the two-column rule above (and the page's own) has no phone exception,
+   which squeezed the form into a strip ~70px wide. Stack it like the other steps. */
+@media (max-width: 980px) {
+  [data-admin-page="register03"] .page,
+  [data-admin-page="school04"] .page {
+    grid-template-columns: minmax(0, 1fr) !important;
+    overflow: visible !important;
+  }
+  [data-admin-page="register03"] .panel,
+  [data-admin-page="school04"] .panel {
+    padding: 24px 20px 32px !important;
+  }
+}
+
 body.is-super-admin .nav a.nav-super-only,
 body.is-super-admin .app.sidebar-collapsed .nav a.nav-super-only,
 body.is-super-admin .admin-legacy-root .app.sidebar-collapsed .nav a.nav-super-only {

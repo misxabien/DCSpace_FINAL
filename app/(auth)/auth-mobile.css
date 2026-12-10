@@ -328,3 +328,9 @@
     width: min(175px, 52vw) !important;
   }
 }
+
+/* Password fields with the show/hide eye: keep typed text clear of the icon
+   (Login already does this; Create account and New password did not). */
+.input-wrap:has(.toggle-password) input {
+  padding-right: 40px;
+}
