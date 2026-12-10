@@ -1,18 +1,21 @@
 /**
- * A small picture of a student's certificate for the top box of its card.
+ * A picture of a student's certificate for the top box of its card.
  *
  * The certificate only exists as a PDF, so the browser draws its first page with
- * pdf.js and keeps the picture on this device; later visits show it at once
- * without downloading the PDF again. Cleared on sign-out (it shows the name).
+ * pdf.js and keeps the picture on this device (browser cache storage); later
+ * visits show it at once without downloading the PDF again. Cleared on sign-in
+ * and sign-out (it shows the student's name).
  */
 
-const CACHE_PREFIX = "dc_cert_preview_v1:";
-const INDEX_KEY = `${CACHE_PREFIX}index`;
+/** Bump the version when the pictures change (size, or certificates redrawn). */
+const CACHE_NAME = "dc-cert-previews-v2";
+/** The first version kept smaller pictures in localStorage. */
+const OLD_LOCAL_PREFIX = "dc_cert_preview_v1:";
 /** Certificates whose file the server doesn't have (kept for this session only). */
-const UNAVAILABLE_KEY = `${CACHE_PREFIX}unavailable`;
-const MAX_CACHED = 24;
-/** Wide enough for the card box on a 2x phone screen; keeps each picture ~30 KB. */
-const RENDER_WIDTH = 420;
+const UNAVAILABLE_KEY = "dc_cert_preview_unavailable";
+const MAX_CACHED = 40;
+const MIN_WIDTH = 480;
+const MAX_WIDTH = 1000;
 /** pdf.js's worker, copied from node_modules/pdfjs-dist/legacy/build (same version). */
 const WORKER_SRC = "/vendor/pdfjs-4.10.38/pdf.worker.min.mjs";
 
@@ -32,50 +35,56 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
-function readIndex(): string[] {
+function previewKey(certId: string): string {
+  return new URL(`/__dc-cert-preview/${encodeURIComponent(certId)}.jpg`, window.location.origin).toString();
+}
+
+async function openCache(): Promise<Cache | null> {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(INDEX_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
+    return "caches" in window ? await window.caches.open(CACHE_NAME) : null;
   } catch {
-    return [];
+    return null; // not available (e.g. private mode): pictures just aren't kept
   }
 }
 
-function writeIndex(ids: string[]) {
+/** The saved picture of this certificate, if this device has one. */
+export async function cachedCertificatePreview(certId: string): Promise<Blob | null> {
+  const cache = await openCache();
+  if (!cache) return null;
   try {
-    window.localStorage.setItem(INDEX_KEY, JSON.stringify(ids));
-  } catch {
-    /* storage full or blocked: previews just won't be kept */
-  }
-}
-
-export function cachedCertificatePreview(certId: string): string | null {
-  try {
-    return window.localStorage.getItem(CACHE_PREFIX + certId);
+    const response = await cache.match(previewKey(certId));
+    return response ? await response.blob() : null;
   } catch {
     return null;
   }
 }
 
-function rememberPreview(certId: string, dataUrl: string) {
-  const ids = readIndex().filter((id) => id !== certId);
-  ids.push(certId);
-  // Keep the most recent ones only.
-  while (ids.length > MAX_CACHED) {
-    const old = ids.shift();
-    if (old) {
-      try {
-        window.localStorage.removeItem(CACHE_PREFIX + old);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
+async function rememberPreview(certId: string, picture: Blob) {
+  const cache = await openCache();
+  if (!cache) return;
   try {
-    window.localStorage.setItem(CACHE_PREFIX + certId, dataUrl);
-    writeIndex(ids);
+    await cache.put(
+      previewKey(certId),
+      new Response(picture, { headers: { "Content-Type": "image/jpeg" } }),
+    );
+    // Keep the most recent ones only (oldest first in the list).
+    const keys = await cache.keys();
+    for (const old of keys.slice(0, Math.max(0, keys.length - MAX_CACHED))) {
+      await cache.delete(old);
+    }
   } catch {
-    /* storage full: show it this time without keeping it */
+    /* storage full or blocked: show it this time without keeping it */
+  }
+}
+
+/** Remove the smaller pictures the first version kept in localStorage. */
+export function dropOldCertificatePreviews() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(OLD_LOCAL_PREFIX)) window.localStorage.removeItem(key);
+    }
+  } catch {
+    /* ignore */
   }
 }
 
@@ -104,18 +113,29 @@ function markUnavailable(certId: string) {
 }
 
 /** Remove every stored certificate picture (on sign-in and sign-out). */
-export function forgetCertificatePreviews() {
+export async function forgetCertificatePreviews() {
+  dropOldCertificatePreviews();
   try {
-    for (const id of readIndex()) window.localStorage.removeItem(CACHE_PREFIX + id);
-    window.localStorage.removeItem(INDEX_KEY);
     window.sessionStorage.removeItem(UNAVAILABLE_KEY);
+  } catch {
+    /* ignore */
+  }
+  try {
+    if ("caches" in window) await window.caches.delete(CACHE_NAME);
   } catch {
     /* ignore */
   }
 }
 
-/** Download the certificate PDF and draw its first page as a JPEG data URL. */
-export async function renderCertificatePreview(certId: string, pdfUrl: string): Promise<string> {
+/**
+ * Download the certificate PDF and draw its first page as a JPEG, about
+ * `displayWidth` CSS pixels wide on this screen.
+ */
+export async function renderCertificatePreview(
+  certId: string,
+  pdfUrl: string,
+  displayWidth: number,
+): Promise<Blob> {
   const response = await fetch(pdfUrl, { credentials: "same-origin" });
   if (!response.ok) {
     // Missing file or not this student's: don't ask again this session.
@@ -131,7 +151,10 @@ export async function renderCertificatePreview(certId: string, pdfUrl: string): 
   const doc = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
   try {
     const page = await doc.getPage(1);
-    const scale = RENDER_WIDTH / page.getViewport({ scale: 1 }).width;
+    const target = Math.round(
+      Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, displayWidth * (window.devicePixelRatio || 1))),
+    );
+    const scale = target / page.getViewport({ scale: 1 }).width;
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(viewport.width);
@@ -142,9 +165,15 @@ export async function renderCertificatePreview(certId: string, pdfUrl: string): 
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: context, viewport }).promise;
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-    rememberPreview(certId, dataUrl);
-    return dataUrl;
+    const picture = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("No picture"))),
+        "image/jpeg",
+        0.85,
+      ),
+    );
+    await rememberPreview(certId, picture);
+    return picture;
   } finally {
     await doc.destroy();
   }

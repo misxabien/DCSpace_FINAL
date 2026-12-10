@@ -158,7 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Drop previous account's portal/joined cache before switching users.
       invalidatePortalCache({ resetUi: true });
-      forgetCertificatePreviews();
+      void forgetCertificatePreviews();
 
       if (data.token && data.profile) {
         saveAuthSession(data.token, data.profile);
@@ -193,7 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.removeItem("dc_admin_role");
       document.body.classList.remove("is-super-admin");
       invalidatePortalCache({ resetUi: true });
-      forgetCertificatePreviews();
+      void forgetCertificatePreviews();
     } catch {
       /* ignore */
     }

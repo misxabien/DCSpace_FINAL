@@ -54,10 +54,12 @@ export async function GET(request: Request, context: RouteContext) {
     const layoutVersion = Number(cert.layoutVersion || 0);
 
     // Built from the event's template: certificates issued now keep no stored
-    // copy, and older ones are rebuilt so they get the corrected name placement.
+    // copy, and older ones are rebuilt so they get the corrected name placement
+    // (copies saved with layout 2 or earlier put the name in the wrong spot on
+    // some templates). The saved copy is only used when there is no template.
     // Nothing is written back — one stored copy per student filled the database.
     if (
-      (!base64 || layoutVersion < 2) &&
+      (!base64 || layoutVersion < 3) &&
       recipientName &&
       eventId &&
       ObjectId.isValid(eventId)
