@@ -1472,3 +1472,34 @@
     padding: 0 16px 20px;
   }
 }
+
+/* Phones: start and end each get their own line, so the whole date and time
+   show instead of being cut off (side by side each field is only ~127px). */
+@media (max-width: 560px) {
+  .dateRange,
+  .timeRange {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+  }
+
+  .dateRange .dateField,
+  .timeRange .timeField {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .dateRange .rangeSep,
+  .timeRange .rangeSep {
+    align-self: center;
+    transform: rotate(90deg);
+    line-height: 1;
+  }
+
+  .timeRange .timeHourSelect,
+  .timeRange .timeMinuteSelect {
+    min-width: 36px;
+    padding: 0 6px;
+    text-align: center;
+  }
+}

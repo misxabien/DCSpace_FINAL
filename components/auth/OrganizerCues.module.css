@@ -23,3 +23,25 @@
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* Phones: the page header comes first so the floating menu button sits beside
+   the title instead of on top of this badge. The rest of the page keeps its order. */
+@media (max-width: 900px) {
+  :global(main.main):has(> .badgeWrap) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :global(main.main):has(> .badgeWrap) > :global(div:not([class])) {
+    display: contents;
+  }
+
+  :global(main.main):has(> .badgeWrap) :global(.main__top) {
+    order: -1;
+  }
+
+  .badgeWrap {
+    margin: 14px 0;
+    padding: 10px 14px;
+  }
+}

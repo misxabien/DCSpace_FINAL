@@ -40,15 +40,18 @@ function campusDayNumber(time: number) {
 /**
  * Which section of the student's Certificates page a certificate belongs in,
  * worked out when the page loads (a saved value would stay "today" forever):
- * "cert-today" = issued today, "cert-weekend" = the 6 days before (shown as
- * "Last 7 Days"), "cert-month" = anything older (shown as "Earlier").
+ * "cert-today" = issued today, "cert-weekend" = earlier this week, from Monday
+ * (shown as "This Week"), "cert-month" = anything older (shown as "Earlier").
  */
 export function certificateSection(issuedAt: string, now = Date.now()): string {
   const time = new Date(issuedAt).getTime();
   if (!Number.isFinite(time)) return "cert-month";
-  const daysAgo = campusDayNumber(now) - campusDayNumber(time);
-  if (daysAgo <= 0) return "cert-today";
-  if (daysAgo < 7) return "cert-weekend";
+  const today = campusDayNumber(now);
+  const issuedDay = campusDayNumber(time);
+  if (issuedDay >= today) return "cert-today";
+  // Day 0 (1 Jan 1970) was a Thursday, so (day + 3) % 7 is 0 on Mondays.
+  const monday = today - ((today + 3) % 7);
+  if (issuedDay >= monday) return "cert-weekend";
   return "cert-month";
 }
 

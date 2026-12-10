@@ -110,8 +110,8 @@ a {
   margin: -10px -40px 0;
   padding: 10px 40px 8px;
   background: rgba(255, 252, 248, 0.78);
-  backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
   isolation: isolate;
   width: auto;
   max-width: none;
@@ -151,8 +151,8 @@ a {
   margin: -10px -40px 0;
   padding: 10px 40px 8px;
   background: rgba(255, 252, 248, 0.78);
-  backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
   isolation: isolate;
   width: auto;
   max-width: none;
@@ -1143,8 +1143,8 @@ a {
     inset: 0;
     z-index: 140;
     background: rgba(26, 40, 72, 0.28);
-    backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.22s ease;
@@ -1397,6 +1397,17 @@ a {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* Phones: one card per row. Two cards side by side leave the event name about
+   47px, which cut names to a few letters. (Must come after the rules above.) */
+@media (max-width: 560px) {
+  .event-grid,
+  .event-grid--single-row,
+  .main.main--events-category .event-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
 .event-card {
   display: flex;
   flex-direction: column;
@@ -1526,6 +1537,8 @@ a {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  /* A long word wraps instead of being cut off mid-word. */
+  overflow-wrap: anywhere;
 }
 
 .event-card__venue {
