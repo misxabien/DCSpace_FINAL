@@ -75,6 +75,9 @@ export const EVENT_LIST_CARD_PROJECT = {
   // Name-only flag — never include certificateTemplateBase64 in list cards.
   certificateTemplateName: 1,
   certificateTemplateMimeType: 1,
+  // Poster flags only (not the image): list rows load the poster from its own URL.
+  hasPoster: 1,
+  posterImageMimeType: 1,
 } as const;
 
 function dedupeById(docs: EventDoc[]): EventDoc[] {

@@ -2416,6 +2416,20 @@ body.is-super-admin .sa-actions-card .action-row.sa-only-row {
 [data-admin-legacy] #event-info-card .poster {
   display: none !important;
 }
+/* Event lists: the event's poster in the blue picture box (AdminDataBridge paintEventThumb) */
+[data-admin-legacy] .event-item .event-thumb {
+  position: relative !important;
+  overflow: hidden !important;
+}
+[data-admin-legacy] .event-item .event-thumb > img.dc-event-thumb-img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
 [data-admin-legacy] #event-info-card .field-box .label {
   color: #94a3b8 !important;
   text-transform: uppercase !important;
