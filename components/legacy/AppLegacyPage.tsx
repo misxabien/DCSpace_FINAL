@@ -7,6 +7,7 @@ import { StudentDataBridge } from "@/components/legacy/StudentDataBridge";
 import { useProfileHydration } from "@/components/legacy/useProfileHydration";
 import { UserDisplayNameBridge } from "@/components/legacy/UserDisplayNameBridge";
 import { ChangePasswordModal } from "@/components/legacy/ChangePasswordModal";
+import { CertificatePreviews } from "@/components/legacy/CertificatePreviews";
 
 export function AppLegacyPage({
   data,
@@ -26,6 +27,7 @@ export function AppLegacyPage({
       <SavedEventsBridge />
       <StudentDataBridge />
       <ChangePasswordModal />
+      {mainClassName === "main--certificates" ? <CertificatePreviews /> : null}
     </>
   );
 }
