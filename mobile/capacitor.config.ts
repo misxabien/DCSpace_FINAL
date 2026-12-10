@@ -11,6 +11,8 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
+    // Android 15+ always draws apps under the status bar; push the page below it.
+    adjustMarginsForEdgeToEdge: "auto",
   },
   ios: {
     contentInset: "automatic",
@@ -23,6 +25,8 @@ const config: CapacitorConfig = {
       showSpinner: false,
     },
     StatusBar: {
+      // Without this the page is drawn under the clock and battery icons.
+      overlaysWebView: false,
       style: "DARK",
       backgroundColor: "#448aff",
     },
