@@ -2123,6 +2123,23 @@ function hydrateReportsAdmin(
   });
 }
 
+/** What a stored report downloads as, from its file extension (format label as fallback). */
+function reportFileType(fileName: string, format: string) {
+  const ext = (String(fileName || "").split(".").pop() || "").toLowerCase();
+  const fmt = String(format || "").toLowerCase();
+  if (ext === "pdf" || fmt === "pdf") return { kind: "pdf", label: "PDF", badge: "PDF" };
+  if (ext === "doc" || ext === "docx" || ext === "rtf" || fmt === "word") {
+    return { kind: "word", label: "Word", badge: "DOC" };
+  }
+  if (ext === "csv" || ext === "xlsx" || fmt === "csv" || fmt === "excel") {
+    return { kind: "csv", label: "CSV / Excel", badge: "CSV" };
+  }
+  if (ext === "txt" || fmt.includes("smart report") || fmt.includes("google docs")) {
+    return { kind: "txt", label: "Text", badge: "TXT" };
+  }
+  return { kind: "other", label: (ext || fmt || "File").toUpperCase(), badge: (ext || "FILE").toUpperCase().slice(0, 4) };
+}
+
 function hydrateReportCategoryList(
   root: Element,
   payload: {
@@ -2191,8 +2208,30 @@ function hydrateReportCategoryList(
       for (const report of reports) {
         const card = cardTemplate.cloneNode(true) as HTMLElement;
         card.dataset.reportId = report.id;
+        const fileType = reportFileType(report.fileName, report.format);
+        card.dataset.fileType = fileType.kind;
         const titleEl = card.querySelector("h4");
         if (titleEl) titleEl.textContent = report.name;
+        const top = card.querySelector(".rl-card-top");
+        if (top) {
+          // The title row is a flex row with the ⋮ button, so the subtitle goes below it.
+          let sub = card.querySelector<HTMLElement>(".dc-file-sub");
+          if (!sub) {
+            sub = document.createElement("p");
+            sub.className = "dc-file-sub";
+            top.insertAdjacentElement("afterend", sub);
+          }
+          sub.textContent = `${fileType.label} file · ${formatReportDateTime(report.generatedAt)}`;
+        }
+        const thumb = card.querySelector(".rl-thumb");
+        if (thumb) {
+          thumb.querySelector(".dc-file-badge")?.remove();
+          const badge = document.createElement("span");
+          badge.className = "dc-file-badge";
+          badge.textContent = fileType.badge;
+          thumb.appendChild(badge);
+        }
+        card.title = `Download ${report.fileName || report.name}`;
         const avatar = card.querySelector(".avatar");
         if (avatar) avatar.textContent = initialsFromName(report.generatedBy);
         const meta = card.querySelector(".rl-meta p");
