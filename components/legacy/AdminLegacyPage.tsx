@@ -2417,11 +2417,13 @@ body.is-super-admin .sa-actions-card .action-row.sa-only-row {
   display: none !important;
 }
 /* Event lists: the event's poster in the blue picture box (AdminDataBridge paintEventThumb) */
-[data-admin-legacy] .event-item .event-thumb {
+[data-admin-legacy] .event-item .event-thumb,
+[data-admin-legacy] .cd-event .cd-media {
   position: relative !important;
   overflow: hidden !important;
 }
-[data-admin-legacy] .event-item .event-thumb > img.dc-event-thumb-img {
+[data-admin-legacy] .event-item .event-thumb > img.dc-event-thumb-img,
+[data-admin-legacy] .cd-event .cd-media > img.dc-event-thumb-img {
   position: absolute;
   inset: 0;
   display: block;

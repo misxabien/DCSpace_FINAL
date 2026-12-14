@@ -432,6 +432,41 @@ export function setEventsEmptyState(
   });
 }
 
+/**
+ * The event's poster in the blue picture box of an event list row (`.event-thumb`
+ * on the Events lists, `.cd-media` on the Certificates lists). The picture only
+ * downloads when the row is near the screen; with no poster (or if it fails to
+ * load) the blue box stays.
+ */
+const failedEventThumbs = new Set<string>();
+
+export function paintEventThumb(row: HTMLElement, posterUrl: string | undefined) {
+  const thumb = row.querySelector<HTMLElement>(".event-thumb, .cd-media");
+  if (!thumb) return;
+  // A poster that failed once isn't asked for again on every list refresh.
+  const url = posterUrl && !failedEventThumbs.has(posterUrl) ? posterUrl : "";
+  const current = thumb.querySelector<HTMLImageElement>("img.dc-event-thumb-img");
+  // Rows are copied from the first row, so a copy can carry another event's picture.
+  if (current && current.getAttribute("src") === url) return;
+  current?.remove();
+  if (!url) return;
+  const img = document.createElement("img");
+  img.className = "dc-event-thumb-img";
+  img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.addEventListener(
+    "error",
+    () => {
+      failedEventThumbs.add(url);
+      img.remove();
+    },
+    { once: true },
+  );
+  img.src = url;
+  thumb.appendChild(img);
+}
+
 /** Empty state for dashboard card rows (Events Requiring Attention / Today's Events). */
 export function setCardRowEmptyState(
   row: Element | null,

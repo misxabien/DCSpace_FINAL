@@ -11,6 +11,7 @@ import {
   ensureEventsFooterAtBottom,
   setNotifEmptyState,
   setLegacyHidden,
+  paintEventThumb,
 } from "@/lib/legacy-dom-patch";
 import { startSmartPoll } from "@/lib/client/smart-poll";
 import { attachTablePager } from "@/lib/client/table-pager";
@@ -3034,7 +3035,8 @@ async function hydrateCertificateDetails() {
         startsAt?: string;
         endsAt?: string;
         attendanceRequiredMinutes?: number;
-        attachments?: { certificateTemplate?: string };
+        hasPoster?: boolean;
+        attachments?: { certificateTemplate?: string; poster?: string };
       }>;
     }>("/api/events?hasCertificateTemplate=1&limit=150"),
     eventId
@@ -3089,6 +3091,11 @@ async function hydrateCertificateDetails() {
       if (el instanceof HTMLAnchorElement) {
         el.href = `/admin/fulld46?id=${encodeURIComponent(event.id)}`;
       }
+      paintEventThumb(
+        el,
+        event.attachments?.poster ||
+          (event.hasPoster ? `/api/events/${encodeURIComponent(event.id)}/attachments/poster` : ""),
+      );
     });
     ensureEventsFooterAtBottom(panel);
   });
