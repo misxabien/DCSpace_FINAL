@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import { requireAdminAuth } from "@/lib/admin-server/require-admin-auth";
 import { getLatestEventReportPdf } from "@/lib/admin/event-report";
+import { incrementEventPdfDownloadCount } from "@/lib/admin/admin-reports";
 import { contentDisposition } from "@/lib/http/content-disposition";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -24,6 +25,10 @@ export async function GET(request: Request, context: RouteContext) {
         { error: "No report PDF found for this event. Generate a report first." },
         { status: 404 },
       );
+    }
+
+    if (new URL(request.url).searchParams.get("counted") !== "1") {
+      await incrementEventPdfDownloadCount(id).catch(() => undefined);
     }
 
     const bytes = Buffer.from(pdf.base64, "base64");

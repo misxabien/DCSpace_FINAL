@@ -43,6 +43,8 @@ export async function GET(request: Request, context: RouteContext) {
 
     if (report.downloadPath) {
       const url = new URL(report.downloadPath, request.url);
+      // Already counted above; the event PDF route counts direct downloads itself.
+      url.searchParams.set("counted", "1");
       return NextResponse.redirect(url);
     }
 

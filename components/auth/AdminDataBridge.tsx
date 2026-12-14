@@ -2041,7 +2041,9 @@ function hydrateReportsAdmin(
       totalReportsGenerated: number;
       thisMonth: number;
       lastGenerated: string;
+      lastGeneratedId?: string;
       mostDownloaded: string;
+      mostDownloadedId?: string;
     };
     reports: Array<{
       id?: string;
@@ -2076,6 +2078,24 @@ function hydrateReportsAdmin(
       valueEl.textContent = stats?.mostDownloaded || "—";
     }
     clearStatCardLoading(card);
+
+    const open = card.querySelector<HTMLButtonElement>(".rp-open");
+    if (!open) return;
+    const reportDownload = (id?: string) => (id ? `/api/admin/reports/${encodeURIComponent(id)}/download` : "");
+    const target = label.includes("total reports")
+      ? "/admin/reportlist52?type=all"
+      : label.includes("this month")
+        ? "/admin/reportlist52?type=all&range=month"
+        : label.includes("last generated")
+          ? reportDownload(stats?.lastGeneratedId)
+          : label.includes("most downloaded")
+            ? reportDownload(stats?.mostDownloadedId)
+            : "";
+    open.disabled = !target;
+    open.style.opacity = target ? "" : "0.4";
+    open.style.cursor = target ? "pointer" : "default";
+    open.title = target ? "" : "Nothing to open yet";
+    open.onclick = target ? () => window.location.assign(target) : null;
   });
 
   ensureUsersReportCategory(root);
@@ -2122,6 +2142,7 @@ function hydrateReportCategoryList(
   const params = new URLSearchParams(window.location.search);
   const type = (params.get("type") || "event").toLowerCase();
   const labels: Record<string, string> = {
+    all: "All Reports",
     event: "Event Reports",
     attendance: "Attendance Reports",
     certificate: "Certificate Reports",
@@ -2451,10 +2472,11 @@ export function AdminDataBridge() {
     if (pageId === "reportlist52") {
       const params = new URLSearchParams(window.location.search);
       const category = params.get("type") || "event";
+      const range = params.get("range") === "month" ? "&range=month" : "";
       let loaded = false;
       try {
         const reportsRes = await fetch(
-          `/api/admin/reports?category=${encodeURIComponent(category)}`,
+          `/api/admin/reports?category=${encodeURIComponent(category)}${range}`,
           {
             cache: "no-store",
             credentials: "include",

@@ -146,6 +146,8 @@ export async function listAdminReports(options?: {
   limit?: number;
   db?: Db;
   syncEventPdfs?: boolean;
+  /** ISO date: only reports generated on or after it. */
+  since?: string;
 }) {
   const database = options?.db || (await getUserDb());
   if (
@@ -156,7 +158,8 @@ export async function listAdminReports(options?: {
     lastEventPdfSyncAt = Date.now();
     await syncExistingEventPdfReports(database).catch(() => 0);
   }
-  const filter = options?.category ? { category: options.category } : {};
+  const filter: Record<string, unknown> = options?.category ? { category: options.category } : {};
+  if (options?.since) filter.generatedAt = { $gte: options.since };
   // The list only needs to know a file exists: keep the first character of the
   // stored file instead of sending every report's bytes (often megabytes each).
   const docs = await adminReportsCollection(database)
@@ -179,25 +182,30 @@ export async function getAdminReportById(id: string, db?: Db) {
   return doc as AdminReportDoc & { _id: ObjectId };
 }
 
+/** Start of the current month in campus time (Asia/Manila, UTC+8, no DST). */
+export function campusMonthStartIso(now = new Date()) {
+  const campus = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  return new Date(Date.UTC(campus.getUTCFullYear(), campus.getUTCMonth(), 1) - 8 * 60 * 60 * 1000).toISOString();
+}
+
 export async function getAdminReportStats(db?: Db) {
   const database = db || (await getUserDb());
   const col = adminReportsCollection(database);
-  const total = await col.countDocuments({});
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const thisMonth = await col.countDocuments({
-    generatedAt: { $gte: monthStart.toISOString() },
-  });
-  const latest = await col.findOne({}, { sort: { generatedAt: -1 } });
-  const mostDownloaded =
-    (await col.findOne({ downloadCount: { $gt: 0 } }, { sort: { downloadCount: -1, generatedAt: -1 } })) ||
-    latest;
+  const projection = { projection: { name: 1, downloadCount: 1 } };
+  const [total, thisMonth, latest, downloaded] = await Promise.all([
+    col.countDocuments({}),
+    col.countDocuments({ generatedAt: { $gte: campusMonthStartIso() } }),
+    col.findOne({}, { sort: { generatedAt: -1 }, ...projection }),
+    col.findOne({ downloadCount: { $gt: 0 } }, { sort: { downloadCount: -1, generatedAt: -1 }, ...projection }),
+  ]);
   return {
     totalReportsGenerated: total,
     thisMonth,
     lastGenerated: latest?.name || "—",
-    mostDownloaded: mostDownloaded?.name || "—",
+    lastGeneratedId: latest?._id ? String(latest._id) : "",
+    mostDownloaded: downloaded?.name || "No downloads yet",
+    mostDownloadedId: downloaded?._id ? String(downloaded._id) : "",
+    mostDownloadedCount: Number(downloaded?.downloadCount || 0),
   };
 }
 
@@ -208,6 +216,17 @@ export async function incrementReportDownloadCount(id: string, db?: Db) {
     { _id: new MongoObjectId(id) },
     { $inc: { downloadCount: 1 } },
   );
+}
+
+/** Count a download of an event's latest report PDF (downloaded from the Events page). */
+export async function incrementEventPdfDownloadCount(eventId: string, db?: Db) {
+  const database = db || (await getUserDb());
+  const latest = await adminReportsCollection(database).findOne(
+    { source: "event_pdf", eventId },
+    { sort: { generatedAt: -1 }, projection: { _id: 1 } },
+  );
+  if (!latest?._id) return;
+  await adminReportsCollection(database).updateOne({ _id: latest._id }, { $inc: { downloadCount: 1 } });
 }
 
 export async function storeCategorySnapshots(input: {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  campusMonthStartIso,
   getAdminReportStats,
   listAdminReports,
   storeCategorySnapshots,
@@ -189,21 +190,25 @@ export async function GET(request: Request) {
       });
     }
 
+    const listAll = String(searchParams.get("category") || "").toLowerCase() === "all";
+    const thisMonthOnly = searchParams.get("range") === "month";
     const stored = await listAdminReports({
       category: category || undefined,
-      limit: 50,
+      limit: listAll ? 200 : 50,
       db,
       syncEventPdfs: category === "event" || !category,
+      since: thisMonthOnly ? campusMonthStartIso() : undefined,
     });
-    const stats = await getAdminReportStats(db);
 
-    if (category) {
+    if (category || listAll) {
+      const baseLabel = category ? `${CATEGORY_LABELS[category]} Reports` : "All Reports";
       return NextResponse.json({
-        category,
-        categoryLabel: CATEGORY_LABELS[category],
+        category: category || "all",
+        categoryLabel: thisMonthOnly ? `${baseLabel} This Month` : baseLabel,
         reports: stored,
       });
     }
+    const stats = await getAdminReportStats(db);
 
     const latestByCategory = new Map<string, (typeof stored)[number]>();
     for (const report of stored) {
