@@ -1,6 +1,6 @@
 import type { Db, ObjectId } from "mongodb";
 import { loadEventAiContext } from "@/lib/ai/context";
-import { buildEventReportPdf } from "@/lib/admin/event-report-pdf";
+import { buildEventReportPdf, type EventReportPdfInput } from "@/lib/admin/event-report-pdf";
 import { storeEventPdfReport } from "@/lib/admin/admin-reports";
 import { listEventGalleryPhotos } from "@/lib/events/event-gallery";
 import { getUserDb } from "@/lib/user-server/get-user-db";
@@ -82,19 +82,16 @@ export function sanitizeReportMeta(doc: EventReportDoc & { _id?: ObjectId }) {
   };
 }
 
-/** Generate (or regenerate) a PDF event report and upsert into event_reports. */
-export async function generateAndStoreEventReport(input: {
+/** Event data, stats, written sections and gallery photos for an event report PDF. */
+export async function loadEventReportPdfInput(input: {
   eventId: string;
-  generatedByEmail?: string;
-  generatedByName?: string;
-  trigger: EventReportTrigger;
+  trigger: string;
+  generatedAt?: string;
   db?: Db;
 }) {
   const db = input.db || (await getUserDb());
   const context = await loadEventAiContext(input.eventId);
-  if (!context) {
-    throw new Error("Event not found.");
-  }
+  if (!context) return null;
 
   // Current event_gallery snapshot (active + archived) for this eventId.
   const galleryPhotos = await listEventGalleryPhotos(db, input.eventId, {
@@ -110,13 +107,9 @@ export async function generateAndStoreEventReport(input: {
   const photoCount = galleryPhotos.length;
 
   const sectionsBundle = buildSections(context);
-  const generatedAt = new Date().toISOString();
-  const safeTitle = (context.event.title || "event").replace(/[^\w\- ]+/g, "").trim() || "event";
-  const fileName = `${safeTitle}-report-${generatedAt.slice(0, 10)}.pdf`;
-
-  const generatedPdfBase64 = await buildEventReportPdf({
+  const pdfInput: EventReportPdfInput = {
     title: context.event.title,
-    generatedAt,
+    generatedAt: input.generatedAt || new Date().toISOString(),
     trigger: input.trigger,
     event: {
       title: context.event.title,
@@ -150,27 +143,38 @@ export async function generateAndStoreEventReport(input: {
       caption: photo.caption,
       source: photo.source,
     })),
-  });
+  };
+  return { context, pdfInput };
+}
+
+/** Generate (or regenerate) a PDF event report and upsert into event_reports. */
+export async function generateAndStoreEventReport(input: {
+  eventId: string;
+  generatedByEmail?: string;
+  generatedByName?: string;
+  trigger: EventReportTrigger;
+  db?: Db;
+}) {
+  const db = input.db || (await getUserDb());
+  const generatedAt = new Date().toISOString();
+  const loaded = await loadEventReportPdfInput({ eventId: input.eventId, trigger: input.trigger, generatedAt, db });
+  if (!loaded) {
+    throw new Error("Event not found.");
+  }
+  const { context, pdfInput } = loaded;
+  const safeTitle = (context.event.title || "event").replace(/[^\w\- ]+/g, "").trim() || "event";
+  const fileName = `${safeTitle}-report-${generatedAt.slice(0, 10)}.pdf`;
+
+  const generatedPdfBase64 = await buildEventReportPdf(pdfInput);
 
   const doc: EventReportDoc = {
     eventId: input.eventId,
     generatedAt,
     generatedByEmail: (input.generatedByEmail || "").trim().toLowerCase(),
     trigger: input.trigger,
-    stats: {
-      ...context.stats,
-      photoCount,
-      activePhotoCount,
-      archivedPhotoCount,
-    },
-    sections: {
-      summary: sectionsBundle.summary,
-      attendance: sectionsBundle.attendance,
-      feedback: sectionsBundle.feedback,
-      security: sectionsBundle.security,
-      recommendations: sectionsBundle.recommendations,
-    },
-    feedbackSamples: sectionsBundle.feedbackSamples,
+    stats: pdfInput.stats as Record<string, unknown>,
+    sections: pdfInput.sections,
+    feedbackSamples: pdfInput.feedbackSamples || [],
     generatedPdfBase64,
     generatedPdfMimeType: "application/pdf",
     generatedPdfFileName: fileName,

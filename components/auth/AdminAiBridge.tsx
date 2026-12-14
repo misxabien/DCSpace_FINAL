@@ -974,7 +974,7 @@ function wireReportExport() {
       button.disabled = true;
 
       try {
-        const stored = readJson<(SmartReport & { eventTitles?: string[] }) | null>(
+        const stored = readJson<(SmartReport & { eventTitles?: string[]; eventIds?: string[] }) | null>(
           REPORT_STORAGE.draft,
           null,
         );
@@ -986,6 +986,7 @@ function wireReportExport() {
             format,
             reportType: readJson<string>(REPORT_STORAGE.reportType, "event-summary"),
             eventTitles: stored?.eventTitles || [],
+            eventIds: stored?.eventIds || readJson<string[]>(REPORT_STORAGE.eventIds, []),
             draft,
           }),
         });

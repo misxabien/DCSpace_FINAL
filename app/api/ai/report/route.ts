@@ -148,6 +148,7 @@ ${JSON.stringify(context, null, 2)}`,
     return NextResponse.json({
       ...draft,
       eventTitles,
+      eventIds: context.events.map((item) => String(item.event.id)),
       storedReportId,
       aiAvailable,
     });

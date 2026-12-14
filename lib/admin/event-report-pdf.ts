@@ -67,6 +67,17 @@ export type EventReportPdfInput = {
   };
   feedbackSamples?: string[];
   photos?: EventReportPhotoInput[];
+  /** Banner / running-header label; defaults to "EVENT REPORT". */
+  reportLabel?: string;
+  /** When set, these written sections replace Summary / Attendance / Feedback / Security / Recommendations. */
+  narrative?: EventReportNarrativeSection[];
+};
+
+export type EventReportNarrativeSection = {
+  title: string;
+  body: string;
+  /** Render each line (or sentence) as a bullet. */
+  bullets?: boolean;
 };
 
 /* ── Dates: always campus time, whatever timezone the server runs in ── */
@@ -311,9 +322,10 @@ export async function buildEventReportPdf(input: EventReportPdfInput): Promise<s
   };
 
   /* pages */
+  const reportLabel = clean(input.reportLabel || "EVENT REPORT").toUpperCase();
   const continuationHeader = () => {
     page.drawRectangle({ x: 0, y: H - 34, width: W, height: 34, color: C.blue });
-    const label = "DC SPACE  |  EVENT REPORT";
+    const label = `DC SPACE  |  ${reportLabel}`;
     text(label, M, H - 22, 9, bold, C.white);
     const labelW = widthOf(label, 9, bold);
     const title = ellipsize(eventTitle, 9, contentW - labelW - 24);
@@ -389,7 +401,7 @@ export async function buildEventReportPdf(input: EventReportPdfInput): Promise<s
     text(chipLabel, W - M - chipW + 20, H - 54.5, 9, bold, chipColor);
   }
 
-  text("EVENT REPORT", titleX, H - 48, 10, bold, C.bannerText);
+  text(reportLabel, titleX, H - 48, 10, bold, C.bannerText);
   const titleMaxW = W - M - titleX - (chipW ? chipW + 16 : 0);
   let titleSize = 20;
   let titleLines = wrap(eventTitle, titleSize, titleMaxW, bold);
@@ -523,66 +535,86 @@ export async function buildEventReportPdf(input: EventReportPdfInput): Promise<s
   text(ellipsize(`Quietest: ${periodText(stats.lowestPeriod)}`, 8.5, colW - 28), ax + 14, top - boxH + 19, 8.5, font, C.ink);
   y = top - boxH - 22;
 
+  const bulletList = (items: string[]) => {
+    for (const item of items.length ? items : ["—"]) {
+      const lines = wrap(item, 9.5, contentW - 26);
+      ensure(14 * Math.min(lines.length, 2));
+      page.drawCircle({ x: M + 16, y: y + 3, size: 2, color: C.blue });
+      lines.forEach((line, i) => {
+        if (i) ensure(14);
+        text(line, M + 24, y, 9.5, font, C.ink);
+        y -= 14;
+      });
+    }
+  };
+  const sentences = (value: string) =>
+    String(value || "")
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
   /* ── Written sections ── */
-  heading("Summary", 28);
-  paragraph(input.sections.summary);
-  y -= 8;
+  const narrative = (input.narrative || []).filter((section) => String(section.body || "").trim());
+  if (narrative.length) {
+    for (const section of narrative) {
+      heading(section.title, 28);
+      if (section.bullets) {
+        const body = String(section.body).trim();
+        const lines = body.includes("\n") ? body.split(/\r?\n+/) : sentences(body);
+        bulletList(lines.map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean));
+      } else {
+        paragraph(section.body);
+      }
+      y -= 8;
+    }
+  } else {
+    heading("Summary", 28);
+    paragraph(input.sections.summary);
+    y -= 8;
 
-  heading("Attendance", 28);
-  paragraph(input.sections.attendance);
-  y -= 8;
+    heading("Attendance", 28);
+    paragraph(input.sections.attendance);
+    y -= 8;
 
-  heading("Feedback", 50);
-  const rating = Number(stats.averageRating) || 0;
-  for (let i = 0; i < 5; i += 1) {
-    page.drawSvgPath(STAR_PATH, { x: M + 12 + i * 16, y: y + 6, color: i < Math.round(rating) ? C.star : C.track });
+    heading("Feedback", 50);
+    const rating = Number(stats.averageRating) || 0;
+    for (let i = 0; i < 5; i += 1) {
+      page.drawSvgPath(STAR_PATH, { x: M + 12 + i * 16, y: y + 6, color: i < Math.round(rating) ? C.star : C.track });
+    }
+    const feedbackCount = Number(stats.feedbackCount) || 0;
+    text(
+      feedbackCount
+        ? `${rating.toFixed(1)} / 5 average  ·  ${feedbackCount} response${feedbackCount === 1 ? "" : "s"}${stats.overallSentiment ? `  ·  ${stats.overallSentiment}` : ""}`
+        : "No ratings yet",
+      M + 100,
+      y - 4,
+      9,
+      font,
+      C.muted,
+    );
+    y -= 22;
+    paragraph(input.sections.feedback);
+    const samples = (input.feedbackSamples || []).map((s) => clean(s).trim()).filter(Boolean).slice(0, 6);
+    if (samples.length) y -= 4;
+    for (const sample of samples) {
+      const lines = wrap(`“${sample}”`, 9, contentW - 40, italic, 4);
+      const h = lines.length * 12 + 10;
+      ensure(h + 6);
+      roundRect(M + 12, y + 4, contentW - 12, h, 6, { color: C.soft });
+      page.drawRectangle({ x: M + 12, y: y + 4 - h, width: 3, height: h, color: C.blue });
+      lines.forEach((line, i) => text(line, M + 24, y - 8 - i * 12, 9, italic, C.ink));
+      y -= h + 6;
+    }
+    y -= 8;
+
+    heading("Security", 28);
+    paragraph(input.sections.security);
+    y -= 8;
+
+    heading("Recommendations", 28);
+    bulletList(sentences(input.sections.recommendations));
+    y -= 8;
   }
-  const feedbackCount = Number(stats.feedbackCount) || 0;
-  text(
-    feedbackCount
-      ? `${rating.toFixed(1)} / 5 average  ·  ${feedbackCount} response${feedbackCount === 1 ? "" : "s"}${stats.overallSentiment ? `  ·  ${stats.overallSentiment}` : ""}`
-      : "No ratings yet",
-    M + 100,
-    y - 4,
-    9,
-    font,
-    C.muted,
-  );
-  y -= 22;
-  paragraph(input.sections.feedback);
-  const samples = (input.feedbackSamples || []).map((s) => clean(s).trim()).filter(Boolean).slice(0, 6);
-  if (samples.length) y -= 4;
-  for (const sample of samples) {
-    const lines = wrap(`“${sample}”`, 9, contentW - 40, italic, 4);
-    const h = lines.length * 12 + 10;
-    ensure(h + 6);
-    roundRect(M + 12, y + 4, contentW - 12, h, 6, { color: C.soft });
-    page.drawRectangle({ x: M + 12, y: y + 4 - h, width: 3, height: h, color: C.blue });
-    lines.forEach((line, i) => text(line, M + 24, y - 8 - i * 12, 9, italic, C.ink));
-    y -= h + 6;
-  }
-  y -= 8;
-
-  heading("Security", 28);
-  paragraph(input.sections.security);
-  y -= 8;
-
-  heading("Recommendations", 28);
-  const tips = String(input.sections.recommendations || "")
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const tip of tips.length ? tips : ["—"]) {
-    const lines = wrap(tip, 9.5, contentW - 26);
-    ensure(14 * Math.min(lines.length, 2));
-    page.drawCircle({ x: M + 16, y: y + 3, size: 2, color: C.blue });
-    lines.forEach((line, i) => {
-      if (i) ensure(14);
-      text(line, M + 24, y, 9.5, font, C.ink);
-      y -= 14;
-    });
-  }
-  y -= 8;
 
   /* ── Scan quality ── */
   heading("Scan Quality", 40);

@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     format?: string;
     reportType?: string;
     eventTitles?: string[];
+    eventIds?: string[];
     draft?: SmartReportDraft;
   };
   try {
@@ -64,7 +65,14 @@ export async function POST(request: Request) {
         : "DC Space Smart Report";
 
   try {
-    const exported = await buildSmartReportExport({ format, title, draft });
+    const eventIds = Array.isArray(body.eventIds) ? body.eventIds.map(String).filter(Boolean) : [];
+    const exported = await buildSmartReportExport({
+      format,
+      title,
+      draft,
+      eventId: eventIds.length === 1 ? eventIds[0] : undefined,
+      generatedBy: auth.session.name,
+    });
     const contentBase64 = exported.buffer.toString("base64");
     const stored = await storeSmartReportExport({
       reportType,
