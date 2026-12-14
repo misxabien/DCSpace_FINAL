@@ -17,7 +17,11 @@ import { getUserDb } from "@/lib/user-server/get-user-db";
 import { getAdminDb } from "@/lib/db/get-db";
 import { sanitizeUser } from "@/lib/user-server/sanitize-user";
 import { buildDashboardCharts } from "@/lib/admin/dashboard-charts";
-import { findEventsAcrossDatabases, findEventsSorted } from "@/lib/events/events-query";
+import {
+  countEventsLiveNow,
+  findEventsAcrossDatabases,
+  findEventsSorted,
+} from "@/lib/events/events-query";
 import {
   MONGO_QUICK_TIMEOUT_MS,
   withTimeout,
@@ -189,7 +193,7 @@ export async function GET(request: Request) {
         .toArray(),
       eventsCol.countDocuments({}),
       eventsCol.countDocuments({ status: "pending" }),
-      eventsCol.countDocuments({ status: { $in: ["live"] } }),
+      countEventsLiveNow(),
       eventsCol.countDocuments({ status: "approved" }),
       eventsCol.countDocuments({ status: "completed" }),
       findEventsSorted(

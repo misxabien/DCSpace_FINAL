@@ -61,7 +61,22 @@ export async function buildUserEventSummary(emailInput: string): Promise<{
     activities,
   ] = await Promise.all([
     count(userDb, "event_registrations", { email }),
-    userDb.collection("attendance_records").distinct("eventId", { email }, ci).catch(() => []),
+    // Attended = tapped out (or qualified); a tap-in alone is undertime, not attendance.
+    userDb
+      .collection("attendance_records")
+      .distinct(
+        "eventId",
+        {
+          email,
+          $or: [
+            { action: "out" },
+            { qualifiedForCertificate: true },
+            { attendanceMinutes: { $gt: 0 } },
+          ],
+        },
+        ci,
+      )
+      .catch(() => []),
     Promise.all(
       eventDbs.map((db) =>
         db.collection("events").distinct("_id", { organizerEmail: email }, ci).catch(() => []),

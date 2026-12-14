@@ -2,6 +2,8 @@ import type { Db, Document, Filter, Sort } from "mongodb";
 import { ObjectId } from "mongodb";
 import { eventsCollection, type SpaceEvent } from "@/lib/events/types";
 import { getAdminDb, getUserDb } from "@/lib/db/get-db";
+import { mergeEventDocs } from "@/lib/events/find-event";
+import { isEventLiveNow } from "@/lib/events/live-now";
 
 /** Events live in the admin DB; the user DB may still hold older submissions. */
 export async function getEventsDatabases(): Promise<Db[]> {
@@ -91,8 +93,10 @@ function dedupeById(docs: EventDoc[]): EventDoc[] {
   const map = new Map<string, EventDoc>();
   for (const doc of docs) {
     const id = String(doc._id);
-    // Prefer the first DB in order (user/canonical).
-    if (!map.has(id)) map.set(id, doc);
+    const existing = map.get(id);
+    // Same rule as the single-event lookup, so lists and detail pages agree when
+    // one DB copy missed a status update.
+    map.set(id, existing ? mergeEventDocs(existing, doc) : doc);
   }
   return Array.from(map.values());
 }
@@ -162,6 +166,23 @@ export async function findEventsAcrossDatabases(
     return bKey.localeCompare(aKey);
   });
   return merged.slice(0, limit);
+}
+
+/**
+ * Events that are really live now. Re-reads every DB copy of the "live" events
+ * (a twin copy may already be completed) and skips events left live after they ended.
+ */
+export async function countEventsLiveNow(): Promise<number> {
+  const live = await findEventsAcrossDatabases(
+    { status: "live" },
+    { sort: { updatedAt: -1 }, limit: 50, lean: true, cardFields: true },
+  );
+  if (!live.length) return 0;
+  const merged = await findEventsAcrossDatabases(
+    { _id: { $in: live.map((doc) => doc._id) } },
+    { limit: 50, lean: true, cardFields: true },
+  );
+  return merged.filter((doc) => isEventLiveNow(doc)).length;
 }
 
 /** Find one event by id in user DB first, then admin DB (parallel). */

@@ -492,6 +492,10 @@ async function hydrateEventPage(root: ParentNode, eventId: string, live = false)
 }
 
 async function hydrateUserInsights(userId: string) {
+  const pendingMessage = document.querySelector("#participant-ai-insights .insight-box p");
+  if (pendingMessage && /AI Insight message here/i.test(pendingMessage.textContent || "")) {
+    pendingMessage.textContent = "Generating insight…";
+  }
   const res = await fetch("/api/ai/user-insights", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -550,14 +554,23 @@ async function hydrateUserInsights(userId: string) {
     if (rings[1]) rings[1].textContent = "—";
     if (rings[2]) rings[2].textContent = "—";
     const message = card.querySelector(".insight-box p");
-    if (message) message.textContent = "AI insights unavailable. Add GEMINI_API_KEY to enable Gemini.";
+    if (message) {
+      message.textContent =
+        res.status === 404
+          ? "No account record was found for this participant."
+          : "AI insights are unavailable right now.";
+    }
     return;
   }
   if (rings[0]) rings[0].textContent = `${Math.round(Number(payload.attendanceReliability || 0))}%`;
   if (rings[1]) rings[1].textContent = `${Math.round(Number(payload.participationScore || 0))}/100`;
   if (rings[2]) rings[2].textContent = String(payload.rfidAlerts || "None");
   const message = card.querySelector(".insight-box p");
-  if (message && payload.recommendedReview) message.textContent = String(payload.recommendedReview);
+  if (message) {
+    message.textContent =
+      String(payload.recommendedReview || "").trim() ||
+      "Not enough attendance history yet for a recommendation.";
+  }
 }
 
 async function hydrateHomeInsights(root: ParentNode) {
@@ -1232,7 +1245,10 @@ export function AdminAiBridge() {
         }
         if (pageId === "info30") {
           const userId = searchParams.get("id") || "";
-          if (userId) {
+          if (!userId) {
+            const message = document.querySelector("#participant-ai-insights .insight-box p");
+            if (message) message.textContent = "Open a participant from the list to see insights.";
+          } else {
             try {
               await hydrateUserInsights(userId);
             } catch {

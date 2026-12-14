@@ -37,6 +37,11 @@ export async function POST(request: Request) {
       email = String(user?.email || "").toLowerCase();
     }
     const attendanceSummary = await buildUserAttendanceSummary(email);
+    const name = context.user.name || "This user";
+    const fallbackReview =
+      attendanceSummary.registrations === 0 && attendanceSummary.eventsAttended === 0
+        ? `${name} has no recorded registrations or attendance yet.`
+        : `${name} attended ${attendanceSummary.eventsAttended} of ${attendanceSummary.registrations} registered event(s) (${attendanceSummary.attendanceRate}% rate). ${attendanceSummary.undertimeRecords} undertime and ${attendanceSummary.absences} absence record(s) were detected.`;
 
     try {
       const result = await generateGeminiJson<{
@@ -67,7 +72,7 @@ ${JSON.stringify({ ...context, attendanceSummary }, null, 2)}`,
         ),
         participationScore: Number(result.participationScore || 0),
         rfidAlerts: String(result.rfidAlerts || "None"),
-        recommendedReview: String(result.recommendedReview || ""),
+        recommendedReview: String(result.recommendedReview || "").trim() || fallbackReview,
         attendanceSummary,
       });
     } catch (error) {
@@ -87,10 +92,7 @@ ${JSON.stringify({ ...context, attendanceSummary }, null, 2)}`,
               : attendanceSummary.lateRecords + attendanceSummary.undertimeRecords > 0
                 ? "Low"
                 : "None",
-          recommendedReview:
-            attendanceSummary.registrations === 0 && attendanceSummary.eventsAttended === 0
-              ? `${context.user.name || "This user"} has no recorded registrations or attendance yet.`
-              : `${context.user.name || "This user"} attended ${attendanceSummary.eventsAttended} of ${attendanceSummary.registrations} registered event(s) (${attendanceSummary.attendanceRate}% rate). ${attendanceSummary.undertimeRecords} undertime and ${attendanceSummary.absences} absence record(s) were detected.`,
+          recommendedReview: fallbackReview,
           attendanceSummary,
           aiUnavailable: true,
           error: mapped.error,

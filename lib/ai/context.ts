@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { eventsCollection } from "@/lib/events/types";
-import { findEventsSorted } from "@/lib/events/events-query";
+import { countEventsLiveNow, findEventsSorted } from "@/lib/events/events-query";
 import {
   attendanceCollection,
   certificatesCollection,
@@ -322,7 +322,7 @@ export async function loadCampusAiContext(limit = 12) {
 
   const [pending, live, completed, attendanceCount, feedbackCount, userCount] = await Promise.all([
     eventsCollection(adminDb).countDocuments({ status: "pending" }),
-    eventsCollection(adminDb).countDocuments({ status: "live" }),
+    countEventsLiveNow(),
     eventsCollection(adminDb).countDocuments({ status: "completed" }),
     attendanceCollection(userDb).countDocuments({}),
     feedbackCollection(userDb).countDocuments({}),

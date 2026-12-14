@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { resolveAdminEventId } from "@/lib/events/resolve-admin-event-id";
 import { startSmartPoll } from "@/lib/client/smart-poll";
+import { courseLabel, organizationRoleParts, schoolLabel } from "@/lib/labels/academic";
 
 type LiveEvent = {
   id: string;
@@ -141,10 +142,55 @@ function formatDate(value?: string) {
 }
 
 function formatTime(value?: string) {
-  if (!value) return "—";
+  // Date-only values have no time of day (new Date() would show "8:00 AM").
+  if (!value || /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+type SubmitterProfile = {
+  course?: string;
+  school?: string;
+  organizationPart?: string;
+  organizationRole?: string;
+};
+
+/** Organizer accounts by email; the detail page refreshes often, so fetch once. */
+const submitterProfiles = new Map<string, Promise<SubmitterProfile | null>>();
+
+function loadSubmitterProfile(email?: string) {
+  const key = String(email || "").trim().toLowerCase();
+  if (!key) return Promise.resolve(null);
+  let pending = submitterProfiles.get(key);
+  if (!pending) {
+    pending = fetch(`/api/admin/users?emails=${encodeURIComponent(key)}&limit=1`, {
+      cache: "no-store",
+      credentials: "include",
+    })
+      .then(async (res) =>
+        res.ok ? ((await res.json()) as { users?: SubmitterProfile[] }).users?.[0] ?? null : null,
+      )
+      .catch(() => null);
+    submitterProfiles.set(key, pending);
+  }
+  return pending;
+}
+
+/** Scheduled length of the event, start to end ("1 hour 30 minutes"). */
+function eventDurationLabel(startsAt?: string, endsAt?: string) {
+  const timed = (value?: string) =>
+    value && !/^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? new Date(value).getTime() : NaN;
+  const start = timed(startsAt);
+  const end = timed(endsAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return "—";
+  const total = Math.round((end - start) / 60000);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  const parts: string[] = [];
+  if (hours) parts.push(`${hours} ${hours === 1 ? "hour" : "hours"}`);
+  if (minutes) parts.push(`${minutes} ${minutes === 1 ? "minute" : "minutes"}`);
+  return parts.join(" ");
 }
 
 async function patchEvent(id: string, body: Record<string, unknown>) {
@@ -423,6 +469,7 @@ function fillEventDetails(root: ParentNode, event: LiveEvent) {
     });
   };
 
+  setField("DATE", formatDate(event.startsAt));
   setField("START DATE", formatDate(event.startsAt));
   setField("END DATE", formatDate(event.endsAt));
   setField("START TIME", formatTime(event.startsAt));
@@ -438,7 +485,7 @@ function fillEventDetails(root: ParentNode, event: LiveEvent) {
   setField("VENUE TYPE", event.venueType || "—");
   setField("EVENT TYPE", event.category || "—");
   setField("ORGANIZATION", event.department || event.organizerName || "—");
-  setField("DURATION", event.attendanceRequired || "—");
+  setField("DURATION", eventDurationLabel(event.startsAt, event.endsAt));
   setField("MINIMUM ATTENDANCE", event.attendanceRequired || "—");
   setField("GRACE PERIOD", event.gracePeriod || "—");
   setField("ANNOUNCEMENTS", event.announcements || "—");
@@ -459,6 +506,18 @@ function fillEventDetails(root: ParentNode, event: LiveEvent) {
     setField("Name", event.organizerName || "—");
     setField("Email", event.organizerEmail || "—");
   }
+
+  void loadSubmitterProfile(event.organizerEmail).then((profile) => {
+    if (!profile) return;
+    const org = organizationRoleParts(profile.organizationRole);
+    setField("ORGANIZATION", event.department || profile.organizationPart || event.organizerName || "—");
+    if (!submittedBy) return;
+    setField("Course", courseLabel(profile.course) || "—", submittedBy);
+    setField("School", schoolLabel(profile.school) || "—", submittedBy);
+    setField("Organization", profile.organizationPart || "—", submittedBy);
+    setField("Organization Role", org.role || "—", submittedBy);
+    setField("Organization Position", org.position || "—", submittedBy);
+  });
 
   const approvedByLink = root.querySelector<HTMLElement>(".approved-by-link, .approved-by");
   if (approvedByLink) {
@@ -1017,8 +1076,19 @@ export function AdminEventActionsBridge() {
           window.history.replaceState({}, "", next.toString());
         }
       }
+      // The review page (Approve / Reject / Request Revisions) is only for pending
+      // events; anything else opens on its own detail page.
+      const leaveReviewPage = (status?: string) => {
+        if (pathname !== "/admin/edetails14" || !status || status === "pending") return false;
+        const target = redirectForStatus(eventId, status);
+        if (target.startsWith("/admin/edetails14")) return false;
+        window.location.replace(target);
+        return true;
+      };
+
       try {
         const cached = eventDetailCache.get(eventId);
+        if (cached && !cancelled && leaveReviewPage(cached.event.status)) return;
         if (cached && !cancelled) {
           fillEventDetails(rootEl, cached.event);
           showPendingReviewActions(
@@ -1039,6 +1109,7 @@ export function AdminEventActionsBridge() {
         }
 
         const event = await fetchEventDetails(eventId);
+        if (event && !cancelled && leaveReviewPage(event.status)) return;
         if (event && !cancelled) {
           fillEventDetails(rootEl, event);
           showPendingReviewActions(

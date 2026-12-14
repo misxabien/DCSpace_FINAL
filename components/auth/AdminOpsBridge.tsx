@@ -17,6 +17,7 @@ import { startSmartPoll } from "@/lib/client/smart-poll";
 import { attachTablePager } from "@/lib/client/table-pager";
 import { wireListSorts } from "@/lib/client/list-sort";
 import { parseDurationToMinutes } from "@/lib/certificates/duration";
+import { hasEventEnded, isEventLiveNow } from "@/lib/events/live-now";
 import {
   courseCode,
   courseLabel,
@@ -1109,13 +1110,18 @@ async function hydrateAdminProfile() {
   const dash = await fetchJson<{
     activities: Array<{ dateLabel: string; type: string; targetTitle: string; actorEmail: string }>;
   }>("/api/admin/dashboard");
-  const mine = (dash?.activities || []).filter(
-    (row) => !row.actorEmail || row.actorEmail === profile.email,
-  );
+  const seenActivity = new Set<string>();
+  const mine = (dash?.activities || []).filter((row) => {
+    if (row.actorEmail && row.actorEmail !== profile.email) return false;
+    const key = `${row.dateLabel}|${row.type}|${row.targetTitle}`;
+    if (seenActivity.has(key)) return false;
+    seenActivity.add(key);
+    return true;
+  });
   patchTableRows(document.querySelector(".activity-table"), mine.slice(0, 8), (tr, row) => {
     const cells = tr.querySelectorAll("td");
     if (cells[0]) cells[0].textContent = row.dateLabel || "—";
-    if (cells[1]) cells[1].textContent = row.targetTitle || humanizeActivityType(row.type);
+    if (cells[1]) cells[1].textContent = profileActivityText(row.type, row.targetTitle);
   });
 
   // "Account Summary": this admin's real counts (the design shipped 20 / 3 / 0).
@@ -1156,6 +1162,31 @@ async function hydrateAdminProfile() {
 function humanizeActivityType(type: string) {
   const text = String(type || "").replace(/[_-]+/g, " ").trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "—";
+}
+
+const PROFILE_ACTIVITY_VERB: Record<string, string> = {
+  event_submitted: "Submitted",
+  event_joined: "Joined",
+  event_approved: "Approved",
+  event_rejected: "Rejected",
+  event_live: "Set live",
+  event_completed: "Completed",
+  event_postponed: "Postponed",
+  event_revision_requested: "Requested revisions for",
+  event_deleted: "Deleted",
+  attendance_recorded: "Recorded attendance for",
+  feedback_submitted: "Submitted feedback for",
+  certificate_generated: "Generated certificates for",
+};
+
+/** "Approved Leadership Seminar": the action plus what it was done to. */
+function profileActivityText(type: string, title: string) {
+  const target = String(title || "").trim();
+  const verb = PROFILE_ACTIVITY_VERB[type];
+  if (!target) return ACCOUNT_ACTIVITY_LABEL[type] || humanizeActivityType(type);
+  if (verb) return `${verb} ${target}`;
+  const action = humanizeActivityType(type);
+  return action === "—" ? target : `${action}: ${target}`;
 }
 
 function ensureUnreadDot(host: HTMLElement) {
@@ -1337,6 +1368,7 @@ type RfidEventOption = {
   status: string;
   updatedAt?: string;
   startsAt?: string;
+  endsAt?: string;
 };
 
 function rememberRfidEventId(eventId: string) {
@@ -1370,8 +1402,9 @@ async function listRfidEligibleEvents() {
     (event) => event.status === "live" || event.status === "approved",
   );
   eligible.sort((a, b) => {
-    const rank = (status: string) => (status === "live" ? 0 : 1);
-    if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
+    const rank = (event: RfidEventOption) =>
+      isEventLiveNow(event) ? 0 : hasEventEnded(event) ? 2 : 1;
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
     return String(b.updatedAt || b.startsAt || "").localeCompare(
       String(a.updatedAt || a.startsAt || ""),
     );
@@ -1407,7 +1440,7 @@ async function resolveRfidEventId() {
   // No event chosen: auto-pick only an event that is actually Live. An upcoming
   // (approved) event must be chosen on purpose from the picker, so taps never
   // land in the wrong event silently.
-  const live = eligible.find((event) => event.status === "live");
+  const live = eligible.find((event) => isEventLiveNow(event));
   if (live?.id) {
     rememberRfidEventId(live.id);
     return live.id;
@@ -1417,13 +1450,14 @@ async function resolveRfidEventId() {
 
 function rfidEventOptionLabel(event: RfidEventOption) {
   const title = event.title || "Untitled event";
-  if (event.status === "live") return `● Live now — ${title}`;
-  const start = event.startsAt ? new Date(event.startsAt) : null;
+  if (isEventLiveNow(event)) return `● Live now — ${title}`;
+  const raw = String(event.startsAt || "").trim();
+  const start = raw ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00` : raw) : null;
   const when =
     start && !Number.isNaN(start.getTime())
       ? start.toLocaleDateString("en-US", { month: "short", day: "numeric" })
       : "";
-  return `Upcoming${when ? ` (${when})` : ""} — ${title}`;
+  return `${hasEventEnded(event) ? "Ended" : "Upcoming"}${when ? ` (${when})` : ""} — ${title}`;
 }
 
 /**
@@ -3077,13 +3111,13 @@ async function hydrateCertificateDetails() {
       if (title) title.textContent = event.title;
       const paragraphs = el.querySelectorAll("p");
       if (paragraphs[0]) {
+        const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(event.startsAt || "").trim());
         paragraphs[0].textContent = event.startsAt
-          ? new Date(event.startsAt).toLocaleString("en-US", {
+          ? new Date(dateOnly ? `${event.startsAt}T00:00` : event.startsAt).toLocaleString("en-US", {
               month: "long",
               day: "numeric",
               year: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
+              ...(dateOnly ? {} : { hour: "numeric", minute: "2-digit" }),
             })
           : "Date TBA";
       }
@@ -3097,6 +3131,11 @@ async function hydrateCertificateDetails() {
           (event.hasPoster ? `/api/events/${encodeURIComponent(event.id)}/attachments/poster` : ""),
       );
     });
+    const shown = Math.min(rows.length, 8);
+    const showLabel = panel.querySelector(".cd-show");
+    if (showLabel) showLabel.textContent = `Show ${shown} out of ${rows.length} entries`;
+    const pageLabel = panel.querySelector(".cd-page span");
+    if (pageLabel) pageLabel.textContent = `Page ${shown ? 1 : 0} of ${shown ? 1 : 0}`;
     ensureEventsFooterAtBottom(panel);
   });
 
@@ -4916,11 +4955,26 @@ async function hydrateUserEventTables(pageId: string) {
 
   if (pageId === "eattend33") {
     const att = await fetchJson<{
-      attendance: Array<{ eventId: string; eventTitle: string }>;
+      attendance: Array<{
+        eventId: string;
+        eventTitle: string;
+        action?: string;
+        qualifiedForCertificate?: boolean;
+        attendanceMinutes?: number;
+      }>;
     }>(`/api/user/attendance?email=${encodeURIComponent(email)}`);
+    // Attended = tapped out (or qualified); a tap-in alone counts as undertime, not attended.
+    const completedIds = new Set(
+      (att?.attendance || [])
+        .filter(
+          (row) =>
+            row.action === "out" || row.qualifiedForCertificate || Number(row.attendanceMinutes || 0) > 0,
+        )
+        .map((row) => row.eventId),
+    );
     const seen = new Set<string>();
     const rows = (att?.attendance || []).filter((row) => {
-      if (!row.eventId || seen.has(row.eventId)) return false;
+      if (!row.eventId || !completedIds.has(row.eventId) || seen.has(row.eventId)) return false;
       seen.add(row.eventId);
       return true;
     });

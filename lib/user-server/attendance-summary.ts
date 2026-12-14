@@ -141,10 +141,7 @@ export async function buildUserAttendanceSummary(
   let tapOuts = 0;
 
   for (const session of sessions.values()) {
-    if (session.tapInAt) {
-      tapIns += 1;
-      eventsAttended += 1;
-    }
+    if (session.tapInAt) tapIns += 1;
     if (session.tapOutAt) tapOuts += 1;
 
     const completed = Boolean(
@@ -152,7 +149,10 @@ export async function buildUserAttendanceSummary(
         (session.tapInAt && session.tapOutAt) ||
         session.attendanceMinutes > 0,
     );
-    if (completed) attendanceCompleted += 1;
+    if (completed) {
+      attendanceCompleted += 1;
+      eventsAttended += 1;
+    }
 
     const meta = eventMeta.get(session.eventId);
     if (session.tapInAt && meta?.startsAt) {

@@ -130,8 +130,12 @@ export async function GET(request: Request) {
         findEventsSorted(userDb, publicFilter, listOptions),
       ]);
       const byId = new Map<string, SpaceEvent & { _id: ObjectId }>();
+      const { mergeEventDocs } = await import("@/lib/events/find-event");
       for (const doc of [...userPublic, ...adminPublic, ...owned]) {
-        byId.set(String(doc._id), doc as SpaceEvent & { _id: ObjectId });
+        const id = String(doc._id);
+        const existing = byId.get(id);
+        const next = doc as SpaceEvent & { _id: ObjectId };
+        byId.set(id, existing ? mergeEventDocs(existing, next) : next);
       }
       docs = [...byId.values()]
         .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))

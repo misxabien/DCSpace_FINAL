@@ -423,9 +423,12 @@ export async function PATCH(request: Request, context: RouteContext) {
     // (admin + user event collections are merged on browse).
     const mirrorDb = writeDb === adminDb ? userDb : adminDb;
     if (mirrorDb && body.status) {
-      void eventsCollection(mirrorDb)
+      // Awaited: a dropped mirror write left events "live" in one DB for months.
+      await eventsCollection(mirrorDb)
         .updateOne({ _id: new ObjectId(id) }, { $set: update })
-        .catch(() => undefined);
+        .catch((error) => {
+          console.error("[DC Space] event status mirror failed:", error);
+        });
     }
 
     const event = sanitizeEvent(result as SpaceEvent & { _id: ObjectId }, { includeMedia: true });

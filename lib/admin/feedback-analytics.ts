@@ -91,7 +91,8 @@ function averageRating(rows: Array<{ rating?: unknown }>) {
 
 function collectionStatusForEvent(status: string, progress: number): FeedbackEventStatus["collectionStatus"] {
   const normalized = String(status || "").toLowerCase();
-  if (normalized === "completed") return "analysis_done";
+  // Nothing to analyse until at least one response is in.
+  if (normalized === "completed") return progress > 0 ? "analysis_done" : "collecting";
   if (normalized === "live" || normalized === "approved") {
     return progress >= 100 ? "analysis_done" : "collecting";
   }

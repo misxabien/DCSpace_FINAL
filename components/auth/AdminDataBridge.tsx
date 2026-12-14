@@ -19,7 +19,8 @@ import {
   paintEventThumb,
 } from "@/lib/legacy-dom-patch";
 import { startSmartPoll } from "@/lib/client/smart-poll";
-import { attachTablePager } from "@/lib/client/table-pager";
+import { attachSharedPager, attachTablePager } from "@/lib/client/table-pager";
+import { isEventLiveNow } from "@/lib/events/live-now";
 import { getAdminFilters } from "@/components/legacy/bindAdminFilterDropdowns";
 import {
   campusTime,
@@ -320,6 +321,23 @@ function hydrateHome(root: Element, data: DashboardPayload) {
     if (cells[3]) cells[3].textContent = row.submittedBy;
     if (cells[4]) cells[4].textContent = row.dateLabel;
   });
+
+  const activityBox = submittedPanel?.closest(".panel-box");
+  const activityPager = activityBox?.querySelector(".pager");
+  if (activityBox && activityPager) {
+    const pagerSpans = activityPager.querySelectorAll("span");
+    attachSharedPager({
+      activeTable: () =>
+        Array.from(activityBox.querySelectorAll<HTMLElement>("[data-panel]"))
+          .find((panel) => panel.querySelector("table") && getComputedStyle(panel).display !== "none")
+          ?.querySelector("table") || null,
+      summaryLabel: pagerSpans[0] || null,
+      pageLabel: pagerSpans[1] || null,
+      prevButton: activityPager.querySelector<HTMLElement>('[aria-label="Previous page"]'),
+      nextButton: activityPager.querySelector<HTMLElement>('[aria-label="Next page"]'),
+      switchers: activityBox.querySelectorAll<HTMLElement>("button[data-panel]"),
+    });
+  }
 }
 
 function hydrateQuickCharts(
@@ -648,6 +666,7 @@ function hydrateEvents(
     location?: string;
     dateLabel?: string;
     startsAt?: string;
+    endsAt?: string;
     reservationStatus?: string;
     hasPoster?: boolean;
     attachments?: { poster?: string };
@@ -661,11 +680,19 @@ function hydrateEvents(
     status: string;
     location: string;
     startsAt?: string;
+    endsAt?: string;
     reservationStatus?: string;
     posterUrl?: string;
   };
 
   const formatScheduleLabel = (startsAt?: string, fallback?: string) => {
+    if (startsAt && /^\d{4}-\d{2}-\d{2}$/.test(startsAt.trim())) {
+      // Date-only: new Date() would read it as UTC midnight and show "8:00 AM".
+      const day = new Date(`${startsAt.trim()}T12:00:00`);
+      if (!Number.isNaN(day.getTime())) {
+        return day.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
+      }
+    }
     if (startsAt) {
       const date = new Date(startsAt);
       if (!Number.isNaN(date.getTime())) {
@@ -781,6 +808,7 @@ function hydrateEvents(
       status: event.status,
       location: event.location || "Venue TBA",
       startsAt: event.startsAt,
+      endsAt: event.endsAt,
       reservationStatus: event.reservationStatus || "",
       posterUrl:
         event.attachments?.poster ||
@@ -906,9 +934,12 @@ function hydrateEvents(
   const panels = Array.from(root.querySelectorAll(".events-panel"));
 
   if (pageId === "complete18") {
+    const startMs = (event: ListEvent) => Date.parse(String(event.startsAt || "")) || 0;
     fillPanel(
       panels[0] || null,
-      mapped.filter((event) => event.status === "completed"),
+      mapped
+        .filter((event) => event.status === "completed")
+        .sort((a, b) => startMs(b) - startMs(a)),
       "/admin/cc19",
       emptyByTab.completed,
     );
@@ -916,7 +947,7 @@ function hydrateEvents(
   if (pageId === "ongoing16") {
     fillPanel(
       panels[0] || null,
-      mapped.filter((event) => event.status === "live"),
+      mapped.filter((event) => isEventLiveNow(event)),
       "/admin/live16",
       emptyByTab.ongoing,
     );
@@ -1896,7 +1927,11 @@ async function hydrateCertificatesAdmin(root: Element, data: DashboardPayload) {
         }
         if (bot) {
           bot.textContent =
-            event.certCount > 0 ? "Issued" : workflow.attendanceLabel === "VALIDATED" ? "Queued" : "Finalizing";
+            event.certCount > 0
+              ? "Issued"
+              : workflow.attendanceLabel === "VALIDATED"
+                ? "Ready to generate"
+                : "Finalizing";
         }
         if (pct) pct.textContent = `${workflow.progress}%`;
         const bars = el.querySelectorAll(".bar-row span");
@@ -1940,7 +1975,11 @@ async function hydrateCertificatesAdmin(root: Element, data: DashboardPayload) {
   const reviews = needingAttention.length;
 
   setStatByLabel(root, "Generated Certificates", generated || data.stats.certificatesGenerated);
-  setStatByLabel(root, "Certificates Currently Generating", queued);
+  // Nothing generates in the background; these events are waiting for an admin to issue them.
+  root.querySelectorAll(".cert-stat.generating .label").forEach((label) => {
+    label.textContent = "Events Awaiting Certificates";
+  });
+  setStatByLabel(root, "Events Awaiting Certificates", queued);
   setStatByLabel(root, "Events with Certificates", eventsWithCerts);
   setStatByLabel(root, "Manual Eligibility Reviews", reviews);
 
@@ -2396,6 +2435,7 @@ export function AdminDataBridge() {
       status: string;
       location?: string;
       startsAt?: string;
+      endsAt?: string;
       reservationStatus?: string;
       dateLabel?: string;
       hasPoster?: boolean;
