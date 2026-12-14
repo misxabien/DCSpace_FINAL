@@ -3516,7 +3516,7 @@ function ensureTopbarShortcutStyles() {
 .dc-live-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px;
   border-radius: 999px; background: #ef4444; color: #fff !important; font: 600 13px/1 "Poppins", sans-serif;
   text-decoration: none !important; white-space: nowrap; flex-shrink: 0; border: 0; cursor: pointer;
-  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.25); }
+  align-self: center; margin: 0; box-shadow: 0 4px 12px rgba(239, 68, 68, 0.25); }
 .dc-live-btn:hover { background: #dc2626; }
 .dc-live-btn .dc-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff;
   animation: dcLivePulse 1.4s ease-in-out infinite; }
@@ -3544,6 +3544,12 @@ function ensureTopbarShortcutStyles() {
 
 function wireTopbarShortcuts(root: Element) {
   const bar = root.querySelector<HTMLElement>(".topbar .search-bar, .top-actions .search-bar");
+  // Completed Events wraps the search bar in .search-wrap, whose page styles push it
+  // off the row; unwrap it so every Events header lines up the same way.
+  const wrap = bar?.parentElement;
+  if (bar && wrap?.classList.contains("search-wrap") && wrap.children.length === 1) {
+    wrap.replaceWith(bar);
+  }
   const actions = bar?.parentElement;
   if (!bar || !actions) return;
   ensureTopbarShortcutStyles();
