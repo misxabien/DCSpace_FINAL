@@ -21,7 +21,11 @@ import {
 } from "@/lib/labels/academic";
 
 type AttendanceRow = {
+  eventId?: string;
   eventTitle?: string;
+  /** Server-computed: tapped out and met the event's minimum time. */
+  attendanceComplete?: boolean;
+  qualifiedForCertificate?: boolean;
   action?: string;
   createdAt?: string;
 };
@@ -137,10 +141,21 @@ function buildActivityFeed(input: {
     })),
   ];
 
+  const seen = new Set<string>();
   return feed
     .filter((item) => item.at || item.text)
-    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-    .map((item) => item.text);
+    .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))
+    .filter((item) => {
+      if (seen.has(item.text)) return false;
+      seen.add(item.text);
+      return true;
+    })
+    .map((item) => {
+      const at = new Date(item.at);
+      if (Number.isNaN(at.getTime())) return item.text;
+      const day = at.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      return `${item.text} · ${day}`;
+    });
 }
 
 /** Last profile shown, so the form can be refilled if the page recreates it. */
@@ -276,7 +291,20 @@ export function ProfileDataBridge() {
             }).activities || []
           : [];
 
-        setStatValue("Events Attended", new Set(attendance.map((row) => row.eventTitle || "").filter(Boolean)).size);
+        // Same rule as the Completed Attendance list: one per event, completed only.
+        setStatValue(
+          "Events Attended",
+          new Set(
+            attendance
+              .filter((row) =>
+                typeof row.attendanceComplete === "boolean"
+                  ? row.attendanceComplete
+                  : Boolean(row.qualifiedForCertificate) || row.action === "out",
+              )
+              .map((row) => String(row.eventId || row.eventTitle || ""))
+              .filter(Boolean),
+          ).size,
+        );
         setStatValue("Certificates Earned", certificates.length);
         setStatValue("Feedback Submitted", feedback.length);
         setRecentActivity(buildActivityFeed({ attendance, certificates, feedback, activities }));

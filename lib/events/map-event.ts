@@ -89,18 +89,29 @@ export type LegacyCardEvent = {
   attachmentFiles: Array<{ label: string; fileName: string; url: string }>;
 };
 
-function formatTimeLabel(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
+/** Date-only values ("2026-08-17") carry no time of day. */
+function parseEventTime(value?: string): Date | null {
+  const raw = String(value || "").trim();
+  if (!raw || /^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatTimeLabel(date: Date): string {
   return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
 export function formatEventTimeRange(startsAt?: string, endsAt?: string): string {
-  const startLabel = startsAt ? formatTimeLabel(startsAt) : "";
-  const endLabel = endsAt ? formatTimeLabel(endsAt) : "";
-  if (startLabel && endLabel) return `${startLabel} - ${endLabel}`;
-  if (startLabel) return startLabel;
-  return "TBA";
+  const start = parseEventTime(startsAt);
+  const end = parseEventTime(endsAt);
+  if (!start) return "TBA";
+  const startLabel = formatTimeLabel(start);
+  if (!end || end.getTime() <= start.getTime()) return startLabel;
+  const sameDay = end.toDateString() === start.toDateString();
+  const endLabel = sameDay
+    ? formatTimeLabel(end)
+    : `${end.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${formatTimeLabel(end)}`;
+  return `${startLabel} - ${endLabel}`;
 }
 
 export function eventDateFromStartsAt(startsAt?: string): string {

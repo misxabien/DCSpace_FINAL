@@ -14,9 +14,10 @@ if (!uri || !dbName) {
   process.exit(1);
 }
 
-function daysFromNow(days) {
+function daysFromNow(days, hour = 9) {
   const d = new Date();
   d.setDate(d.getDate() + days);
+  d.setHours(hour, 0, 0, 0);
   return d.toISOString();
 }
 
@@ -30,7 +31,7 @@ const EVENTS = [
     category: "Academic",
     location: "Room 201, SDCA Main Building",
     startsAt: daysFromNow(10),
-    endsAt: daysFromNow(10),
+    endsAt: daysFromNow(10, 12),
     attendanceRequired: "30 minutes",
     attendanceRequiredMinutes: 30,
     status: "pending",
@@ -43,7 +44,7 @@ const EVENTS = [
     category: "Character Formation",
     location: "SDCA Gymnasium",
     startsAt: daysFromNow(14),
-    endsAt: daysFromNow(14),
+    endsAt: daysFromNow(14, 12),
     attendanceRequired: "60 minutes",
     attendanceRequiredMinutes: 60,
     status: "pending",
@@ -57,7 +58,7 @@ const EVENTS = [
     category: "Academic",
     location: "SDCA Auditorium",
     startsAt: daysFromNow(7),
-    endsAt: daysFromNow(7),
+    endsAt: daysFromNow(7, 12),
     attendanceRequired: "45 minutes",
     attendanceRequiredMinutes: 45,
     gracePeriod: "15 minutes",
@@ -73,7 +74,7 @@ const EVENTS = [
     category: "Career Development",
     location: "SDCA Gymnasium",
     startsAt: daysFromNow(20),
-    endsAt: daysFromNow(20),
+    endsAt: daysFromNow(20, 12),
     attendanceRequired: "60 minutes",
     attendanceRequiredMinutes: 60,
     status: "approved",
@@ -87,7 +88,7 @@ const EVENTS = [
     category: "Tech",
     location: "SDCA Seminar Hall",
     startsAt: daysFromNow(5),
-    endsAt: daysFromNow(5),
+    endsAt: daysFromNow(5, 12),
     attendanceRequired: "30 minutes",
     attendanceRequiredMinutes: 30,
     status: "approved",
@@ -101,7 +102,7 @@ const EVENTS = [
     category: "Sports",
     location: "SDCA Sports Complex",
     startsAt: daysFromNow(30),
-    endsAt: daysFromNow(31),
+    endsAt: daysFromNow(31, 12),
     status: "approved",
     organizerEmail: "organizer@sdca.edu.ph",
     organizerName: "Alex Organizer",
@@ -114,7 +115,7 @@ const EVENTS = [
     category: "Academic",
     location: "SDCA Auditorium",
     startsAt: daysFromNow(-60),
-    endsAt: daysFromNow(-60),
+    endsAt: daysFromNow(-60, 12),
     status: "completed",
     organizerEmail: "admin@sdca.edu.ph",
     organizerName: "Casey Admin",
@@ -126,7 +127,7 @@ const EVENTS = [
     category: "Student Activity",
     location: "SDCA Gymnasium",
     startsAt: daysFromNow(-45),
-    endsAt: daysFromNow(-45),
+    endsAt: daysFromNow(-45, 12),
     status: "completed",
     organizerEmail: "organizer@sdca.edu.ph",
     organizerName: "Alex Organizer",

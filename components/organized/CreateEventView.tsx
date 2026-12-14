@@ -374,19 +374,15 @@ export function CreateEventView() {
       if (event.programFileVisibility === "organizers" || event.programFileVisibility === "everyone") {
         setVisibility(event.programFileVisibility);
       }
-      if (event.startsAt) {
-        const start = new Date(event.startsAt);
-        if (!Number.isNaN(start.getTime())) {
-          setStartDate(start.toISOString().slice(0, 10));
-          setStartTime(start.toISOString().slice(11, 16));
-        }
+      const start = splitLocalDateTime(event.startsAt);
+      if (start) {
+        setStartDate(start.date);
+        setStartTime(start.time);
       }
-      if (event.endsAt) {
-        const end = new Date(event.endsAt);
-        if (!Number.isNaN(end.getTime())) {
-          setEndDate(end.toISOString().slice(0, 10));
-          setEndTime(end.toISOString().slice(11, 16));
-        }
+      const end = splitLocalDateTime(event.endsAt);
+      if (end) {
+        setEndDate(end.date);
+        setEndTime(end.time);
       }
       if (event.posterImage) {
         setBannerPreview(event.posterImage);
@@ -440,6 +436,8 @@ export function CreateEventView() {
         focusId: !startTime ? "start-time" : "end-time",
         step: 0,
       });
+    } else if (startDate && endDate && `${endDate}T${endTime}` <= `${startDate}T${startTime}`) {
+      missing.push({ label: "End Time (must be after the start)", focusId: "end-time", step: 0 });
     }
     if (!venue.trim()) missing.push({ label: "Venue", focusId: "venue", step: 0 });
     if (!venueType) missing.push({ label: "Venue Type", focusId: "venue-type", step: 0 });
@@ -2119,6 +2117,24 @@ export function CreateEventView() {
       </form>
     </div>
   );
+}
+
+/**
+ * Form fields are campus-local. toISOString() would shift them to UTC, and saving
+ * the edit wrote the shifted time back (12:00 PM became 4:00 AM).
+ */
+function splitLocalDateTime(value?: string) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const dateOnly = /^(\d{4}-\d{2}-\d{2})$/.exec(raw);
+  if (dateOnly) return { date: dateOnly[1], time: "" };
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`,
+    time: `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`,
+  };
 }
 
 function formatTimeDisplay(value: string) {

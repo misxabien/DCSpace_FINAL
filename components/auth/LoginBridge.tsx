@@ -113,8 +113,6 @@ export function LoginBridge() {
         let destination = "/home";
         if (result.user?.isAdmin || isAdminRole(result.user?.role)) {
           destination = "/admin/home12";
-        } else if (result.user?.isOrganizer) {
-          destination = "/organized";
         }
         // Sent here from a page that needs sign-in (e.g. a shared event link): go back to it.
         // Only this site's own app pages — never another site or the admin console.

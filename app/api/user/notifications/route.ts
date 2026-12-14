@@ -15,6 +15,20 @@ function isReminder(doc: { type?: string; title?: string }) {
   return type.includes("reminder") || title.includes("reminder");
 }
 
+function normalizeText(value: unknown) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/\bis\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function duplicateKey(doc: { _id?: unknown; eventId?: unknown; title?: unknown; body?: unknown }) {
+  const body = normalizeText(doc.body);
+  if (!body) return `id:${String(doc._id)}`;
+  return `${String(doc.eventId || "")}|${normalizeText(doc.title)}|${body}`;
+}
+
 function normalizeEmail(email: string) {
   return String(email || "").trim().toLowerCase();
 }
@@ -50,12 +64,19 @@ export async function GET(request: Request) {
       .limit(100)
       .toArray();
 
+    // Several writers (go-live job, organizer action, backfills) can post the same
+    // notice; docs are newest-first, so the first copy of each one is kept.
+    const seen = new Set<string>();
     const filtered = docs.filter((doc) => {
       const archived = Boolean(doc.archived);
       const reminder = isReminder(doc);
-      if (tab === "archived") return archived;
-      if (tab === "reminders") return reminder && !archived;
-      return !archived;
+      if (tab === "archived" ? !archived : tab === "reminders" ? !reminder || archived : archived) {
+        return false;
+      }
+      const key = duplicateKey(doc);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
 
     return NextResponse.json({

@@ -48,7 +48,11 @@
     results.sort(function (a, b) {
       var dateA = String(a.date || '');
       var dateB = String(b.date || '');
-      var isPast = category === 'joined-past' || category === 'past';
+      var isPast =
+        category === 'joined-past' ||
+        category === 'past' ||
+        category === 'attendance-completed' ||
+        category === 'attendance-incomplete';
       if (isPast) return dateB.localeCompare(dateA);
       // Recently published / updated campus events rise first so every account
       // sees a brand-new approval even when many upcoming events exist.

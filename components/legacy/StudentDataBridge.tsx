@@ -126,6 +126,8 @@ type AttendanceRowLite = {
   qualifiedForCertificate?: boolean;
   /** Server-computed: tapped out and met the event's minimum time (no minimum → any tap-out). */
   attendanceComplete?: boolean;
+  timestamp?: string;
+  createdAt?: string;
 };
 
 /**
@@ -187,13 +189,14 @@ function fallbackAttendanceCard(
   eventId: string,
   title: string,
   category: string,
+  date: string,
 ): LegacyCardEvent {
   return {
     id: eventId,
     name: title || "Event",
     venue: "—",
     time: "TBA",
-    date: new Date().toISOString().slice(0, 10),
+    date,
     category,
     status: "joined",
     venueType: "",
@@ -230,6 +233,13 @@ function titleForMissingEvent(
   const fromAtt = portalAttendance.find((row) => String(row.eventId || "") === eventId);
   if (fromAtt?.eventTitle) return String(fromAtt.eventTitle);
   return "Event";
+}
+
+function attendanceDateForMissingEvent(eventId: string, portalAttendance: AttendanceRowLite[]) {
+  const row = portalAttendance.find((item) => String(item.eventId || "") === eventId);
+  const stamp = new Date(String(row?.timestamp || row?.createdAt || ""));
+  if (Number.isNaN(stamp.getTime())) return "";
+  return `${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, "0")}-${String(stamp.getDate()).padStart(2, "0")}`;
 }
 
 /**
@@ -770,22 +780,21 @@ export function StudentDataBridge() {
           const missingIds = [...registeredIds].filter(
             (id) => id && !live.some((event) => String(event.id) === id),
           );
-          for (const missingId of missingIds.slice(0, 20)) {
-            const bucket =
-              liveBuckets.get(missingId) ||
-              ("attendance-completed" as const);
-            const fromPortal = events.find((event) => String(event.id) === missingId);
-            if (fromPortal) {
-              live.push(mapDbEventToCard(fromPortal, bucket));
-            } else {
-              live.push(
-                fallbackAttendanceCard(
-                  missingId,
-                  titleForMissingEvent(missingId, registrations, portalAttendance),
-                  bucket,
-                ),
-              );
-            }
+          // Records whose event was deleted are skipped; a dateless placeholder
+          // would otherwise land under Today's Event.
+          const missingCards = await Promise.all(
+            missingIds.slice(0, 20).map(async (missingId) => {
+              const bucket =
+                liveBuckets.get(missingId) ||
+                ("attendance-completed" as const);
+              const source =
+                events.find((event) => String(event.id) === missingId) ||
+                (await fetchEventDoc(missingId, true));
+              return source ? mapDbEventToCard(source, bucket) : null;
+            }),
+          );
+          for (const card of missingCards) {
+            if (card) live.push(card);
           }
 
           live = applyAttendanceCategories(live, liveBuckets);
@@ -871,6 +880,7 @@ export function StudentDataBridge() {
                 detailId,
                 titleForMissingEvent(detailId, registrations, portalAttendance),
                 "attendance-completed",
+                attendanceDateForMissingEvent(detailId, portalAttendance),
               ),
               ...live,
             ];
@@ -1089,7 +1099,7 @@ export function StudentDataBridge() {
         if (!attendanceRes.ok) {
           if (!existingEvent) {
             const list = Array.isArray(window.DCEvents.list) ? [...window.DCEvents.list] : [];
-            list.unshift(fallbackAttendanceCard(eventId, "Event", "attendance-completed"));
+            list.unshift(fallbackAttendanceCard(eventId, "Event", "attendance-completed", ""));
             window.DCEvents.list = list;
           }
           return;
@@ -1120,7 +1130,15 @@ export function StudentDataBridge() {
             String(data.attendance?.[0]?.eventTitle || "").trim() ||
             "Event";
           const list = Array.isArray(window.DCEvents.list) ? [...window.DCEvents.list] : [];
-          list.unshift(fallbackAttendanceCard(eventId, title, "attendance-completed"));
+          const first = data.sessions?.[0]?.tapInAt || data.attendance?.[0]?.createdAt;
+          list.unshift(
+            fallbackAttendanceCard(
+              eventId,
+              title,
+              "attendance-completed",
+              attendanceDateForMissingEvent(eventId, [{ eventId, createdAt: first }]),
+            ),
+          );
           window.DCEvents.list = list;
         }
 
