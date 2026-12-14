@@ -492,9 +492,6 @@ function hydrateUsers(root: Element, data: DashboardPayload) {
   setStatByLabel(root, "Active Users", data.stats.activeUsers);
   setStatByLabel(root, "New Users", data.stats.newUsers);
   setStatByLabel(root, "Total Faculty Users", data.stats.facultyUsers);
-
-  // The list itself is paged on the server (5 people at a time) with the filter bar applied.
-  void loadUsersPage(root);
 }
 
 type UserDirectoryPayload = {
@@ -2615,6 +2612,10 @@ export function AdminDataBridge() {
         !EVENT_LIST_PAGES.has(pageId)) ||
       (EVENT_LIST_PAGES.has(pageId) && !liveEventsPainted) ||
       (!EVENT_LIST_PAGES.has(pageId) && !certsHydrated && pageId !== "home12");
+
+    // The Users list is paged on the server (5 people at a time) with the filter bar
+    // applied; it doesn't need the dashboard, so it loads alongside it.
+    if (pageId === "user27") void loadUsersPage(root);
 
     if (needsDashboard) {
       try {

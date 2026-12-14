@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { SoftNavEnhancer } from "@/components/motion/SoftNavEnhancer";
 import { TopLoadingBarHost } from "@/components/navigation/TopLoadingBarHost";
+import { NavSpeedup } from "@/components/navigation/NavSpeedup";
 import { SiteTourLoader } from "@/components/legacy/SiteTourLoader";
 import "./globals.css";
 
@@ -53,6 +54,7 @@ export default function RootLayout({
           <SiteTourLoader />
           <TopLoadingBarHost />
           <SoftNavEnhancer />
+          <NavSpeedup />
           {children}
         </AuthProvider>
       </body>

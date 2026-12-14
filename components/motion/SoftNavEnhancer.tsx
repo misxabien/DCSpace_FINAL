@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { NAV_START_EVENT } from "@/components/navigation/TopLoadingBar";
 
 const PRESS_MS = 90;
 const PRESS_SELECTOR =
@@ -9,6 +10,12 @@ const PRESS_SELECTOR =
 
 function clearPress(el: Element | null) {
   el?.classList.remove("is-pressing");
+}
+
+/** Starts the top loading bar, unless the target is the page already open. */
+function signalNavStart(next: URL) {
+  if (next.pathname === window.location.pathname && next.search === window.location.search) return;
+  window.dispatchEvent(new Event(NAV_START_EVENT));
 }
 
 function isDropdownTrigger(el: Element | null) {
@@ -36,6 +43,7 @@ export function SoftNavEnhancer() {
       try {
         const next = new URL(href, window.location.href);
         if (next.origin === window.location.origin) {
+          signalNavStart(next);
           router.push(`${next.pathname}${next.search}${next.hash}`);
           return;
         }
@@ -157,6 +165,7 @@ export function SoftNavEnhancer() {
       try {
         const next = new URL(String(url), loc.href);
         if (next.origin === loc.origin) {
+          signalNavStart(next);
           router.push(`${next.pathname}${next.search}${next.hash}`);
           return;
         }

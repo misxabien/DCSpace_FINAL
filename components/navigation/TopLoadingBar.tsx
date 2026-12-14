@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
+/** Dispatched on window by code that navigates without a link click. */
+export const NAV_START_EVENT = "dc-nav-start";
+const SHOW_AFTER_MS = 120;
+
 /**
  * Global top progress bar for client navigations.
  * Starts on internal link clicks; completes when the route settles.
@@ -20,15 +24,23 @@ export function TopLoadingBar() {
     timers.current = [];
   };
 
+  const shown = useRef(false);
+
   const finish = () => {
     if (!active.current) return;
     clearTimers();
+    // Fast switches never showed the bar; don't flash it just to complete it.
+    if (!shown.current) {
+      active.current = false;
+      return;
+    }
     setProgress(100);
     timers.current.push(
       window.setTimeout(() => {
         setVisible(false);
         setProgress(0);
         active.current = false;
+        shown.current = false;
       }, 180)
     );
   };
@@ -37,11 +49,18 @@ export function TopLoadingBar() {
     if (active.current) return;
     active.current = true;
     clearTimers();
-    setVisible(true);
-    setProgress(12);
-    timers.current.push(window.setTimeout(() => setProgress(42), 120));
-    timers.current.push(window.setTimeout(() => setProgress(68), 320));
-    timers.current.push(window.setTimeout(() => setProgress(82), 700));
+    timers.current.push(
+      window.setTimeout(() => {
+        shown.current = true;
+        setVisible(true);
+        setProgress(30);
+      }, SHOW_AFTER_MS),
+    );
+    timers.current.push(window.setTimeout(() => setProgress(55), SHOW_AFTER_MS + 200));
+    timers.current.push(window.setTimeout(() => setProgress(75), SHOW_AFTER_MS + 600));
+    timers.current.push(window.setTimeout(() => setProgress(88), SHOW_AFTER_MS + 1400));
+    // A navigation that never lands (cancelled, same page) must not leave the bar up.
+    timers.current.push(window.setTimeout(() => finish(), 10_000));
   };
 
   useEffect(() => {
@@ -95,9 +114,13 @@ export function TopLoadingBar() {
       start();
     };
 
+    const onNavStart = () => start();
+
     document.addEventListener("click", onClick, true);
+    window.addEventListener(NAV_START_EVENT, onNavStart);
     return () => {
       document.removeEventListener("click", onClick, true);
+      window.removeEventListener(NAV_START_EVENT, onNavStart);
       clearTimers();
     };
   }, []);

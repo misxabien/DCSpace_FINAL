@@ -249,6 +249,14 @@ export function ProfileDataBridge() {
       if (inFlight) return;
       inFlight = true;
       try {
+        // None of these depend on the profile response, so they load in parallel with it.
+        const listsPromise = Promise.all([
+          fetch("/api/user/attendance", { cache: "no-store" }),
+          fetch("/api/user/certificates", { cache: "no-store" }),
+          fetch("/api/user/feedback?mine=1", { cache: "no-store" }),
+          fetch("/api/user/activity?limit=20", { cache: "no-store" }),
+        ]);
+        listsPromise.catch(() => {});
         const profileRes = await fetch("/api/user/profile", {
           cache: "no-store",
           headers: (() => {
@@ -267,12 +275,7 @@ export function ProfileDataBridge() {
           saveAuthSession(authSession.token, profile);
         }
 
-        const [attendanceRes, certificatesRes, feedbackRes, activityRes] = await Promise.all([
-          fetch("/api/user/attendance", { cache: "no-store" }),
-          fetch("/api/user/certificates", { cache: "no-store" }),
-          fetch("/api/user/feedback?mine=1", { cache: "no-store" }),
-          fetch("/api/user/activity?limit=20", { cache: "no-store" }),
-        ]);
+        const [attendanceRes, certificatesRes, feedbackRes, activityRes] = await listsPromise;
 
         if (cancelled) return;
 
