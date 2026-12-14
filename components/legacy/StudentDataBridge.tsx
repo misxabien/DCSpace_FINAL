@@ -1377,10 +1377,10 @@ export function StudentDataBridge() {
         const certs = (data.certificates || []).filter((cert) => Boolean(cert.id));
         if (!window.DCCertificates) return;
         window.DCCertificates.list = certs;
-        const certTargets: Array<{ id: string; category: string }> = [
+        const certTargets: Array<{ id: string; category: string; limit?: number }> = [
           { id: "cert-today-grid", category: "cert-today" },
-          { id: "cert-weekend-grid", category: "cert-weekend" },
-          { id: "cert-month-grid", category: "cert-month" },
+          { id: "cert-weekend-grid", category: "cert-weekend", limit: 2 },
+          { id: "cert-month-grid", category: "cert-month", limit: 2 },
         ];
         if (pathname.startsWith("/certificates/weekend")) {
           certTargets.push({ id: "cert-grid", category: "cert-weekend" });
@@ -1389,10 +1389,10 @@ export function StudentDataBridge() {
         } else {
           certTargets.push({ id: "cert-grid", category: "cert-month" });
         }
-        certTargets.forEach(({ id, category }) => {
+        certTargets.forEach(({ id, category, limit }) => {
           if (!document.getElementById(id)) return;
           try {
-            window.DCCertificates?.fillCertificateContainer?.(id, category, 12);
+            window.DCCertificates?.fillCertificateContainer?.(id, category, limit);
           } catch {
             /* ignore */
           }

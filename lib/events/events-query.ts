@@ -76,7 +76,14 @@ export const EVENT_LIST_CARD_PROJECT = {
   certificateTemplateName: 1,
   certificateTemplateMimeType: 1,
   // Poster flags only (not the image): list rows load the poster from its own URL.
-  hasPoster: 1,
+  // Compute from posterImageBase64 as well so older docs without hasPoster still show.
+  hasPoster: {
+    $or: [
+      { $eq: ["$hasPoster", true] },
+      { $ne: [{ $ifNull: ["$posterImageBase64", ""] }, ""] },
+      { $ne: [{ $ifNull: ["$posterImageMimeType", ""] }, ""] },
+    ],
+  },
   posterImageMimeType: 1,
 } as const;
 

@@ -20,6 +20,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored third-party bundles and Capacitor native builds:
+    "public/vendor/**",
+    "mobile/**",
   ]),
 ]);
 
